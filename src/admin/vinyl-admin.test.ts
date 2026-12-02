@@ -59,5 +59,7 @@ describe('the finder', () => {
 
   it('carries only well-formed days back to the page', () => {
     expect(finderReturn({ return_from: '2026-12-01', return_to: 'x' })).toEqual({ from: '2026-12-01' })
+    expect(finderReturn({ return_q: 'Kaizers' })).toEqual({ q: 'Kaizers' })
+    expect(finderReturn({ return_q: 'K' })).toEqual({})
   })
 })

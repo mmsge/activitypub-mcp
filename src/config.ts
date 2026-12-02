@@ -34,6 +34,12 @@ const schema = z.object({
   // Separate from REST_API_KEY on purpose: that key is read-only and is held by the sites
   // that republish the archive. Empty leaves the route closed (503).
   VINYL_LOG_KEY: z.string().default(''),
+  // Tekaren, the record shelf (its ADR 0067). The vinyl finder reads the owned records and
+  // their tracklists from it to suggest plays of records Markus owns, singles included.
+  // Reached on the bridge gateway on the box. An empty key leaves the finder without it:
+  // it still finds whole albums, it just cannot say which copy or suggest a single.
+  TEKAREN_BASE_URL: z.string().default('http://172.18.0.1:4002'),
+  TEKAREN_READ_KEY: z.string().default(''),
   LASTFM_API_KEY: z.string().default(''),
   LASTFM_USERNAME: z.string().default(''),
   // How often to poll Last.fm for new scrobbles, in seconds. Each incremental

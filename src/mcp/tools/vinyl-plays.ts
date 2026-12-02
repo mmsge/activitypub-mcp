@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import { getDb } from '../../db/client.js'
 import { vinylPlays, scrobbles } from '../../db/schema.js'
-import { findAlbumRuns } from '../../lib/vinyl-candidates.js'
-import { and, asc, desc, eq, gte, ilike, lte, sql, type SQL } from 'drizzle-orm'
+import { findAlbumRuns, findOwnedRuns, findSearchRuns, recordFor, recordForAlbumRun, type OwnedRecord } from '../../lib/vinyl-candidates.js'
+import { fetchOwnedRecords, type OwnedRecordsResult } from '../../lib/tekaren.js'
+import { and, asc, desc, eq, gte, ilike, lte, or, sql, type SQL } from 'drizzle-orm'
 
 /**
  * Vinyl plays (ADR 0079): which runs of plays were a record on the turntable.
@@ -176,7 +177,9 @@ export const getVinylCandidatesBaseSchema = z.object({
   from: z.string().datetime({ offset: true }).describe('Start of the window (ISO datetime with offset).'),
   to: z.string().datetime({ offset: true }).describe('End of the window (ISO datetime with offset).'),
   min_tracks: z.number().int().min(2).max(50).default(5)
-    .describe('Fewest distinct tracks a run needs to count as a candidate.'),
+    .describe('Fewest distinct tracks an album run needs to count as a candidate. Owned-record runs (ADR 0081) have no minimum.'),
+  q: z.string().trim().min(2).max(100).optional()
+    .describe('Free search on artist or track. When set, the candidates are the matching scrobbles cut into listening sessions instead of album and owned-record runs.'),
 })
 
 export const getVinylCandidatesSchema = getVinylCandidatesBaseSchema.refine((v) => Date.parse(v.to) > Date.parse(v.from), { message: 'to must be after from', path: ['to'] })
@@ -185,18 +188,58 @@ export const getVinylCandidatesSchema = getVinylCandidatesBaseSchema.refine((v) 
 /** A logged play this close to a run's start is taken to be that run. */
 const LOGGED_WINDOW_MS = 10 * 60_000
 const CANDIDATE_SCAN_LIMIT = 20_000
+const SEARCH_LIMIT = 500
 
-export async function getVinylCandidates(input: z.infer<typeof getVinylCandidatesSchema>) {
+/** How a candidate was found: a whole album in order, a record on the shelf, or a free search. */
+export type CandidateKind = 'album_run' | 'owned_record' | 'search'
+
+interface Run { album: string; artist: string; startedAt: Date; endedAt: Date; tracks: string[] }
+
+const overlaps = (a: Run, b: Run) =>
+  a.startedAt.getTime() <= b.endedAt.getTime() && b.startedAt.getTime() <= a.endedAt.getTime()
+
+export interface VinylCandidatesDeps {
+  ownedRecords: () => Promise<OwnedRecordsResult>
+}
+
+export async function getVinylCandidates(
+  input: z.infer<typeof getVinylCandidatesSchema>,
+  deps: VinylCandidatesDeps = { ownedRecords: () => fetchOwnedRecords() },
+) {
   const db = getDb()
   const from = new Date(input.from)
   const to = new Date(input.to)
-  const rows = await db
-    .select({ playedAt: scrobbles.playedAt, track: scrobbles.trackName, artist: scrobbles.artistName, album: scrobbles.albumName })
-    .from(scrobbles)
-    .where(and(gte(scrobbles.playedAt, from), lte(scrobbles.playedAt, to)))
-    .orderBy(asc(scrobbles.playedAt), asc(scrobbles.id))
-    .limit(CANDIDATE_SCAN_LIMIT)
-  const runs = findAlbumRuns(rows, input.min_tracks)
+  const window = and(gte(scrobbles.playedAt, from), lte(scrobbles.playedAt, to))
+  const matching = input.q
+    ? or(ilike(scrobbles.artistName, `%${input.q}%`), ilike(scrobbles.trackName, `%${input.q}%`))
+    : undefined
+  const [rows, owned] = await Promise.all([
+    db
+      .select({ playedAt: scrobbles.playedAt, track: scrobbles.trackName, artist: scrobbles.artistName, album: scrobbles.albumName })
+      .from(scrobbles)
+      .where(matching ? and(window, matching) : window)
+      .orderBy(asc(scrobbles.playedAt), asc(scrobbles.id))
+      .limit(input.q ? SEARCH_LIMIT : CANDIDATE_SCAN_LIMIT),
+    deps.ownedRecords(),
+  ])
+  const records = owned.records
+
+  const found: { kind: CandidateKind; run: Run; record: OwnedRecord | null }[] = []
+  if (input.q) {
+    for (const run of findSearchRuns(rows)) {
+      const first = rows.find((r) => r.playedAt.getTime() === run.startedAt.getTime())
+      found.push({ kind: 'search', run, record: first ? recordFor(first, records) : null })
+    }
+  } else {
+    const albumRuns = findAlbumRuns(rows, input.min_tracks).map((run) => ({ kind: 'album_run' as const, run, record: recordForAlbumRun(run, records) }))
+    found.push(...albumRuns)
+    // An owned-record run the album rule already found (same copy, same time) is that run.
+    for (const o of findOwnedRuns(rows, records)) {
+      if (albumRuns.some((a) => a.record?.record_copy_id === o.record.record_copy_id && overlaps(a.run, o))) continue
+      found.push({ kind: 'owned_record', run: o, record: o.record })
+    }
+    found.sort((a, b) => a.run.startedAt.getTime() - b.run.startedAt.getTime())
+  }
 
   const logged = await db
     .select({ id: vinylPlays.id, album: vinylPlays.albumName, startedAt: vinylPlays.startedAt })
@@ -209,18 +252,28 @@ export async function getVinylCandidates(input: z.infer<typeof getVinylCandidate
   return {
     from: from.toISOString(),
     to: to.toISOString(),
+    q: input.q ?? null,
     scanned: rows.length,
-    truncated: rows.length === CANDIDATE_SCAN_LIMIT,
-    candidates: runs.reverse().map((r) => {
+    truncated: rows.length === (input.q ? SEARCH_LIMIT : CANDIDATE_SCAN_LIMIT),
+    // Whether the shelf could be read. Null is fine; a message means owned-record runs and
+    // copy ids are missing from this answer, and album runs are all there is.
+    tekaren_error: owned.error,
+    owned_records: records.length,
+    candidates: found.reverse().map(({ kind, run: r, record }) => {
       const match = logged.find((l) => l.album === r.album
         && Math.abs(l.startedAt.getTime() - r.startedAt.getTime()) <= LOGGED_WINDOW_MS)
       return {
+        kind,
         artist: r.artist,
         album: r.album,
         started_at: r.startedAt.toISOString(),
         ended_at: r.endedAt.toISOString(),
         track_count: r.tracks.length,
         tracks: r.tracks,
+        tekaren_record_copy_id: record?.record_copy_id ?? null,
+        record_title: record?.title ?? null,
+        record_format: record?.format ?? null,
+        record_track_count: record ? record.tracks.length : null,
         logged_play_id: match?.id ?? null,
         finale_url: finaleAlbumUrl(r.artist, r.album),
       }

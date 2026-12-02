@@ -160,15 +160,18 @@ const LOADERS: Record<string, Loader> = {
   'musikk/vinyl': async (c, ctx) => {
     const now = new Date()
     const win = finderWindow(opt(c, 'from'), opt(c, 'to'), now)
+    // A free search for what no rule catches (ADR 0081); one character would match everything.
+    const q = (opt(c, 'q') ?? '').trim().slice(0, 100)
     const [{ plays }, finder] = await Promise.all([
       getVinylPlays(getVinylPlaysSchema.parse({ limit: 200 })),
       // The window is whole days and the tool caps it at 92; a wider ask shows its first 92.
       getVinylCandidates(getVinylCandidatesSchema.parse({
         from: win.from.toISOString(),
         to: new Date(Math.min(win.to.getTime(), win.from.getTime() + 92 * 86_400_000 - 1000)).toISOString(),
+        q: q.length >= 2 ? q : undefined,
       })),
     ])
-    return c.html(<VinylView ctx={ctx} plays={plays} now={now} finder={{ ...finder, fromDay: win.fromDay, toDay: win.toDay }} />)
+    return c.html(<VinylView ctx={ctx} plays={plays} now={now} finder={{ ...finder, fromDay: win.fromDay, toDay: win.toDay, qValue: q }} />)
   },
   'musikk/konsertar': async (c, ctx) => {
     const [data, cities] = await Promise.all([

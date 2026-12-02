@@ -300,7 +300,7 @@ export const ScrobblesView: FC<{ ctx: TabCtx; data: Page<ScrobbleRow> }> = ({ ct
 // --- Vinyl ------------------------------------------------------------------------
 
 type VinylPlay = Awaited<ReturnType<typeof getVinylPlays>>['plays'][number]
-type VinylFinder = Awaited<ReturnType<typeof getVinylCandidates>> & { fromDay: string; toDay: string }
+type VinylFinder = Awaited<ReturnType<typeof getVinylCandidates>> & { fromDay: string; toDay: string; qValue: string }
 type VinylCandidate = VinylFinder['candidates'][number]
 
 const VINYL_SOURCE: Record<string, BadgeDef> = {
@@ -327,31 +327,62 @@ const CandidateMark: FC<{ c: VinylCandidate; finder: VinylFinder }> = ({ c, find
       <input type="hidden" name="started_at" value={c.started_at} />
       <input type="hidden" name="ended_at" value={c.ended_at} />
       <input type="hidden" name="source" value="scrobble_match" />
+      {c.tekaren_record_copy_id != null && <input type="hidden" name="tekaren_record_copy_id" value={String(c.tekaren_record_copy_id)} />}
       <input type="hidden" name="return_from" value={finder.fromDay} />
       <input type="hidden" name="return_to" value={finder.toDay} />
+      {finder.qValue && <input type="hidden" name="return_q" value={finder.qValue} />}
       <button type="submit" class="r-act">Merk som vinyl</button>
     </form>
   )
 
+const RECORD_FORMAT: Record<string, string> = { lp: 'LP', ten_inch: '10"', single: 'Singel' }
+
+const CANDIDATE_KIND: Record<string, BadgeDef> = {
+  album_run: ['Heilt album', 'blue', 'Albumet spela spor etter spor'],
+  owned_record: ['Frå hylla', 'accent', 'Spora finst på ei plate du eig i Tekaren'],
+  search: ['Søk', 'grey', 'Treff på søket ditt'],
+}
+
+function candidateBadges(c: VinylCandidate): BadgeDef[] {
+  const out: BadgeDef[] = [CANDIDATE_KIND[c.kind] ?? [c.kind, 'grey']]
+  if (c.record_format) out.push([RECORD_FORMAT[c.record_format] ?? c.record_format, 'grey', c.record_title ?? undefined])
+  if (c.logged_play_id) out.push(['Logga', 'green', 'Alt logga som vinyl'])
+  return out
+}
+
+/** «2 av 2 spor», or just the tracks when the copy has no tracklist to count against. */
+function candidateSub(c: VinylCandidate): string {
+  const tracks = c.track_count === 1 ? c.tracks[0] : `${nf(c.track_count)} spor`
+  const of = c.record_track_count ? ` av ${nf(c.record_track_count)}` : ''
+  const copy = c.tekaren_record_copy_id != null ? `Tekaren #${c.tekaren_record_copy_id}` : null
+  return join(c.artist, vinylWhen(c), c.track_count === 1 ? tracks : `${tracks}${of}`, copy)
+}
+
 export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date; finder: VinylFinder }> = ({ ctx, plays, now, finder }) => (
   <CategoryPage {...ctx}
     lead={`${nf(plays.length)} ${plays.length === 1 ? 'avspeling' : 'avspelingar'} på platespelaren`}
-    help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er scrobblar av albumet medan plata gjekk. «Finn moglege avspelingar» listar kvart album spela spor etter spor i tidsrommet (minst fem spor, opp til 25 minutt mellom to spor så ei sidevending passar, og ny avspeling når første spor kjem att). Det er berre forslag: Last.fm veit ikkje om det var plata, så du merkjer sjølv.</>}
+    help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er scrobblar av albumet medan plata gjekk. «Finn moglege avspelingar» listar kvart album spela spor etter spor i tidsrommet (minst fem spor, opp til 25 minutt mellom to spor så ei sidevending passar, og ny avspeling når første spor kjem att). Han listar òg spor frå plater du eig i Tekaren, så ein singel med eitt eller to spor kjem med, og plata sin Tekaren-id blir sett når du merkjer (ADR 0081). Skriv i søkefeltet for å finne alt anna på artist eller spor. Det er berre forslag: Last.fm veit ikkje om det var plata, så du merkjer sjølv.</>}
   >
     <Section title="Finn moglege avspelingar" id="vinyl-find">
       <form method="get" action={ctx.cat.href} class="vinyl-form vinyl-find-form">
         <input type="hidden" name="tab" value="vinyl" />
         <Field label="Frå"><input type="date" name="from" value={finder.fromDay} /></Field>
         <Field label="Til"><input type="date" name="to" value={finder.toDay} /></Field>
+        <Field label="Søk (valfritt)"><input type="search" name="q" value={finder.qValue} placeholder="Artist eller spor" autocapitalize="off" spellcheck={false} /></Field>
         <div class="vinyl-actions"><button type="submit" class="btn-ghost">Finn</button></div>
       </form>
+      {finder.tekaren_error && !finder.q && (
+        <div class="vinyl-none">Fekk ikkje lese hylla i Tekaren ({finder.tekaren_error}), så berre heile album er med.</div>
+      )}
       {finder.candidates.length === 0 && (
-        <div class="vinyl-none">Ingen album spela spor etter spor i dette tidsrommet.</div>
+        <div class="vinyl-none">{finder.q
+          ? `Ingen scrobblar med «${finder.q}» i artist eller spor i dette tidsrommet.`
+          : 'Ingen album spela spor etter spor, og ingen spor frå hylla, i dette tidsrommet.'}</div>
       )}
       {finder.candidates.map((c) => (
         <Row title={c.album}
-          sub={join(c.artist, vinylWhen(c))}
-          badges={c.logged_play_id ? [['Logga', 'green', 'Alt logga som vinyl']] : []}
+          sub={candidateSub(c)}
+          badges={candidateBadges(c)}
           metric={nf(c.track_count)}
           action={<CandidateMark c={c} finder={finder} />} />
       ))}

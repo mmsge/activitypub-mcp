@@ -55,3 +55,90 @@ describe('findAlbumRuns', () => {
     expect(findAlbumRuns(rows)[0].artist).toBe('Maisie Peters')
   })
 })
+
+// ---- Owned records (ADR 0081) ----------------------------------------------------------
+
+import { findOwnedRuns, findSearchRuns, matchKey, artistMatches, recordFor, recordForAlbumRun, type OwnedRecord } from './vinyl-candidates.js'
+
+const rec = (id: number, title: string, artist: string, tracks: string[], format = 'lp', album_title: string | null = title): OwnedRecord =>
+  ({ record_copy_id: id, title, artist, album_title, format, tracks: tracks.map((t, i) => ({ number: String(i + 1), title: t })) })
+
+const KAIZERS_SINGLE = rec(2, 'Dine Gamle Dager Er Nå', 'Kaizers Orchestra', ['Dine Gamle Dager Er Nå', 'Ompa Til Du Dør'], 'single')
+const FLORESCENCE = rec(5, 'Florescence', 'Maisie Peters', ['Audrey Hepburn', 'You You You', 'Flat Earther'])
+const FLAT_EARTHER_7 = rec(7, 'Flat Earther', 'Maisie Peters', ['Flat Earther'], 'single')
+const SYNNE = rec(6, 'Jeg går ned med dette skipet', 'Synne Sørgjerd', [])
+
+describe('matchKey and artistMatches', () => {
+  it('ignores case, accents, curly quotes, featuring and remaster tags', () => {
+    expect(matchKey('Girl’s Just Flying')).toBe(matchKey("girl's just flying"))
+    expect(matchKey('Café (feat. Someone)')).toBe('cafe')
+    expect(matchKey('Song - 2011 Remastered')).toBe('song')
+    expect(matchKey('Sørgjerd')).toBe('sørgjerd')
+  })
+  it('counts a featured credit as the main artist', () => {
+    expect(artistMatches('Maisie Peters & Julia Michaels', 'Maisie Peters')).toBe(true)
+    expect(artistMatches('Maisie Peterson', 'Maisie Peters')).toBe(false)
+  })
+})
+
+describe('findOwnedRuns', () => {
+  it('finds a single of two tracks, side A then side B', () => {
+    const runs = findOwnedRuns([
+      s(0, 'Dine Gamle Dager Er Nå', 'Dine Gamle Dager Er Nå', 'Kaizers Orchestra'),
+      s(6, 'Ompa Til Du Dør', 'Dine Gamle Dager Er Nå', 'Kaizers Orchestra'),
+    ], [KAIZERS_SINGLE, FLORESCENCE])
+    expect(runs).toHaveLength(1)
+    expect(runs[0]).toMatchObject({ album: 'Dine Gamle Dager Er Nå', artist: 'Kaizers Orchestra', tracks: ['Dine Gamle Dager Er Nå', 'Ompa Til Du Dør'] })
+    expect(runs[0].record.record_copy_id).toBe(2)
+  })
+
+  it('finds one track of a single on its own, and skips songs not on the shelf', () => {
+    const runs = findOwnedRuns([
+      s(0, 'Something Else', 'Other', 'Kaizers Orchestra'),
+      s(5, 'Dine Gamle Dager Er Nå', null, 'Kaizers Orchestra'),
+      s(60, 'Unrelated', 'X', 'Nobody'),
+    ], [KAIZERS_SINGLE])
+    expect(runs).toHaveLength(1)
+    expect(runs[0].album).toBe('Dine Gamle Dager Er Nå')
+  })
+
+  it('splits two plays of the single when the A side comes back', () => {
+    const runs = findOwnedRuns([
+      s(0, 'Dine Gamle Dager Er Nå', null, 'Kaizers Orchestra'),
+      s(5, 'Ompa Til Du Dør', null, 'Kaizers Orchestra'),
+      s(10, 'Dine Gamle Dager Er Nå', null, 'Kaizers Orchestra'),
+    ], [KAIZERS_SINGLE])
+    expect(runs).toHaveLength(2)
+  })
+
+  it('matches a record with no tracklist on its album name', () => {
+    const runs = findOwnedRuns([s(0, 'Any Song', 'Jeg går ned med dette skipet', 'Synne Sørgjerd')], [SYNNE])
+    expect(runs[0].record.record_copy_id).toBe(6)
+  })
+})
+
+describe('recordFor', () => {
+  it('prefers the record whose title is the scrobbled album, else the shortest record', () => {
+    const fromAlbum = s(0, 'Flat Earther', 'Florescence', 'Maisie Peters')
+    const lone = s(0, 'Flat Earther', 'Some Playlist Comp', 'Maisie Peters')
+    expect(recordFor(fromAlbum, [FLORESCENCE, FLAT_EARTHER_7])?.record_copy_id).toBe(5)
+    expect(recordFor(lone, [FLORESCENCE, FLAT_EARTHER_7])?.record_copy_id).toBe(7)
+  })
+  it('names the copy an album run was a play of', () => {
+    const run = findAlbumRuns(SIDE.map((n, i) => s(i * 4, n)))[0]
+    expect(recordForAlbumRun(run, [rec(1, 'Spindelvevriff', 'Janove', SIDE)])?.record_copy_id).toBe(1)
+    expect(recordForAlbumRun(run, [FLORESCENCE])).toBeNull()
+  })
+})
+
+describe('findSearchRuns', () => {
+  it('cuts search hits into sessions per artist and gap', () => {
+    const runs = findSearchRuns([
+      s(0, 'Hit', 'Single X', 'Band'),
+      s(4, 'B-side', 'Single X', 'Band'),
+      s(60, 'Hit', 'Single X', 'Band'),
+    ])
+    expect(runs).toHaveLength(2)
+    expect(runs[0]).toMatchObject({ album: 'Single X', tracks: ['Hit', 'B-side'] })
+  })
+})
