@@ -311,6 +311,10 @@ details.r { margin-top: 0; }
 .r-act:hover { color: var(--accent-ink); }
 .r-act-danger, .r-act-danger:hover { color: var(--red); }
 .follow-add { padding: 12px 14px; }
+.vinyl-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; padding: 12px 14px; margin: 0; }
+.vinyl-actions { display: flex; align-items: flex-end; }
+.vinyl-actions button { width: 100%; }
+.vinyl-del { margin: 0; flex: none; }
 .follow-form { display: flex; gap: 8px; margin: 0; }
 .follow-form input { flex: 1; min-width: 0; }
 .follow-form button { flex: none; padding: 0 18px; }

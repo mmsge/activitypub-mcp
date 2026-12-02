@@ -190,8 +190,8 @@ Rules not to "simplify" back:
 
 Last.fm cannot say a scrobble came from the turntable, so `vinyl_plays` says it: one row per
 play of a record, beside `scrobbles` and never editing them. `get_vinyl_plays`,
-`/api/v1/vinyl-plays`, and the writers `log_vinyl_play`, `delete_vinyl_play` and
-`POST /vinyl/plays`. See ADR 0079.
+`/api/v1/vinyl-plays`, **Admin → Musikk → Vinyl** (log, list, delete), and the writers
+`log_vinyl_play`, `delete_vinyl_play` and `POST /vinyl/plays`. See ADR 0079.
 
 Rules not to "simplify" back:
 
@@ -201,6 +201,8 @@ Rules not to "simplify" back:
   must correct a play, never add a second one.
 - **`POST /vinyl/plays` takes `VINYL_LOG_KEY` only and lives outside `/api/v1`.** That
   router is read-only and every route on it accepts the read key, which other sites hold.
+- **The admin form reads its times as Oslo wall clock** (`src/lib/oslo-time.ts`), because
+  `datetime-local` sends no zone and the admin shows every time in Europe/Oslo.
 - **`scrobble_count` matches on album only.** A featured track is filed under its own
   artist credit ("Maisie Peters & Julia Michaels") on the same album.
 

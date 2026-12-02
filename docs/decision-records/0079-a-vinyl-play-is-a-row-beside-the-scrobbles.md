@@ -8,7 +8,8 @@ side table) + Claude (proposed and implemented)
 
 **Affects:** `src/db/schema.ts`, `drizzle/0051_vinyl_plays.sql`,
 `src/mcp/tools/vinyl-plays.ts`, `src/mcp/server.ts`, `src/rest/table.ts`,
-`src/rest/vinyl-log.ts`, `src/index.ts`, `src/config.ts`
+`src/rest/vinyl-log.ts`, `src/index.ts`, `src/config.ts`, `src/admin/` (Vinyl tab),
+`src/lib/oslo-time.ts`
 
 ## Context
 
@@ -36,7 +37,9 @@ A `vinyl_plays` table next to `scrobbles`, one row per play: `artist_name`, `alb
 - **`scrobble_count` is computed, not stored**: that album's scrobbles inside the play's
   window, two hours when `ended_at` is null. It matches on album only, because a featured
   track is filed under its own artist credit.
-- **Reads go everywhere reads go**: `get_vinyl_plays` and `/api/v1/vinyl-plays`.
+- **Reads go everywhere reads go**: `get_vinyl_plays`, `/api/v1/vinyl-plays` and
+  **Admin → Musikk → Vinyl**, which also logs and deletes a play through the same writers.
+  Its form takes times as Oslo wall clock.
 - **Writes are `log_vinyl_play` and `delete_vinyl_play` on MCP, and `POST /vinyl/plays`
   over HTTP.** The HTTP route is mounted outside `/api/v1`, because that router is
   read-only and its key is held by the sites that republish the archive. It takes

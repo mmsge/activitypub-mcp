@@ -7,6 +7,8 @@ import {
 import type { BookRow, WatchedRow, OtherRow, GigRow, ScrobbleRow, YoutubeRow, Page } from '../media-query.js'
 import type { TheatreVisit } from '../../mcp/tools/theatre.js'
 import type { QueryParams } from './ui.js'
+import type { getVinylPlays } from '../../mcp/tools/vinyl-plays.js'
+import { toOsloWallTime } from '../../lib/oslo-time.js'
 
 // The media tabs of Lesing, Sjåing and Musikk. Same queries and the same POST
 // endpoints as the old /admin/media page; rows instead of tables (ADR 0073).
@@ -294,6 +296,65 @@ export const ScrobblesView: FC<{ ctx: TabCtx; data: Page<ScrobbleRow> }> = ({ ct
     </CategoryPage>
   )
 }
+
+// --- Vinyl ------------------------------------------------------------------------
+
+type VinylPlay = Awaited<ReturnType<typeof getVinylPlays>>['plays'][number]
+
+const VINYL_SOURCE: Record<string, BadgeDef> = {
+  scrobble_match: ['Frå scrobblar', 'blue', 'Funne i etterkant i scrobblane'],
+  nfc: ['NFC', 'green', 'Logga med eit trykk på klistremerket'],
+  manual: ['For hand', 'grey'],
+}
+
+const NN_TIME = new Intl.DateTimeFormat('nn-NO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' })
+const vinylWhen = (p: VinylPlay) => {
+  const start = new Date(p.started_at)
+  const end = p.ended_at ? `–${NN_TIME.format(new Date(p.ended_at))}` : ''
+  return `${nnDate(start)} kl. ${NN_TIME.format(start)}${end}`
+}
+
+const vinylDeleteConfirm = (p: VinylPlay) =>
+  `return confirm(${JSON.stringify(`Slette avspelinga av ${p.album} (${vinylWhen(p)})? Scrobblane blir verande.`)})`
+
+export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date }> = ({ ctx, plays, now }) => (
+  <CategoryPage {...ctx}
+    lead={`${nf(plays.length)} avspelingar på platespelaren`}
+    help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er scrobblar av albumet medan plata gjekk.</>}
+  >
+    <Section title="Logg ei avspeling" id="vinyl-add">
+      <form method="post" action="/admin/vinyl/log" class="vinyl-form">
+        <Field label="Artist"><input name="artist" required autocapitalize="off" spellcheck={false} /></Field>
+        <Field label="Album"><input name="album" required autocapitalize="off" spellcheck={false} /></Field>
+        <Field label="Starta"><input type="datetime-local" name="started_at" required value={toOsloWallTime(now)} /></Field>
+        <Field label="Slutta (valfritt)"><input type="datetime-local" name="ended_at" /></Field>
+        <Field label="Side (valfritt)"><input name="side" maxlength={1} placeholder="Heile plata" /></Field>
+        <Field label="Tekaren-id (valfritt)"><input name="tekaren_record_copy_id" inputmode="numeric" /></Field>
+        <Field label="Kjelde"><Select name="source" value="manual" options={[['manual', 'For hand'], ['scrobble_match', 'Frå scrobblar'], ['nfc', 'NFC']]} /></Field>
+        <Field label="Notat (valfritt)"><input name="note" /></Field>
+        <div class="vinyl-actions"><button type="submit">Logg avspelinga</button></div>
+      </form>
+    </Section>
+    <Section title="Avspelingar" id="vinyl-plays" isEmpty={plays.length === 0}
+      empty="Ingen avspelingar logga enno. Logg den første over.">
+      {plays.map((p) => {
+        const badges: BadgeDef[] = [VINYL_SOURCE[p.source] ?? [p.source, 'grey']]
+        if (p.side) badges.push([`Side ${p.side}`, 'accent'])
+        return (
+          <Row title={p.album}
+            sub={join(p.artist, vinylWhen(p), p.tekaren_record_copy_id != null ? `Tekaren #${p.tekaren_record_copy_id}` : null, p.note)}
+            badges={badges} metric={nf(p.scrobble_count ?? 0)}
+            action={
+              <form method="post" action="/admin/vinyl/delete" onsubmit={vinylDeleteConfirm(p)} class="vinyl-del">
+                <input type="hidden" name="id" value={p.id} />
+                <button type="submit" class="r-act r-act-danger">Slett</button>
+              </form>
+            } />
+        )
+      })}
+    </Section>
+  </CategoryPage>
+)
 
 // --- YouTube -----------------------------------------------------------------------
 

@@ -78,6 +78,7 @@ export const CATEGORIES: Category[] = [
     label: 'Musikk',
     tabs: [
       { id: 'scrobblar', label: 'Scrobblar' },
+      { id: 'vinyl', label: 'Vinyl' },
       { id: 'konsertar', label: 'Konsertar' },
       { id: 'album', label: 'Album' },
       { id: 'podkastar', label: 'Podkastar' },
