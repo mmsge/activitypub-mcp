@@ -203,6 +203,9 @@ Rules not to "simplify" back:
   router is read-only and every route on it accepts the read key, which other sites hold.
 - **The admin form reads its times as Oslo wall clock** (`src/lib/oslo-time.ts`), because
   `datetime-local` sends no zone and the admin shows every time in Europe/Oslo.
+- **Candidates are suggestions, never logged automatically** (ADR 0080). `findAlbumRuns`
+  cuts a run on a new album, a gap over 25 minutes, or a track coming back (the record
+  restarting); a double scrobble within a minute counts once.
 - **`scrobble_count` matches on album only.** A featured track is filed under its own
   artist credit ("Maisie Peters & Julia Michaels") on the same album.
 

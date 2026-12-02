@@ -315,6 +315,8 @@ details.r { margin-top: 0; }
 .vinyl-actions { display: flex; align-items: flex-end; }
 .vinyl-actions button { width: 100%; }
 .vinyl-del { margin: 0; flex: none; }
+.vinyl-none { padding: 4px 14px 14px; font-size: 14px; color: var(--muted); }
+.vinyl-find-form { border-bottom: 1px solid var(--divider); }
 .follow-form { display: flex; gap: 8px; margin: 0; }
 .follow-form input { flex: 1; min-width: 0; }
 .follow-form button { flex: none; padding: 0 18px; }

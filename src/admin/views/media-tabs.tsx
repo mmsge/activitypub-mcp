@@ -7,7 +7,7 @@ import {
 import type { BookRow, WatchedRow, OtherRow, GigRow, ScrobbleRow, YoutubeRow, Page } from '../media-query.js'
 import type { TheatreVisit } from '../../mcp/tools/theatre.js'
 import type { QueryParams } from './ui.js'
-import type { getVinylPlays } from '../../mcp/tools/vinyl-plays.js'
+import type { getVinylPlays, getVinylCandidates } from '../../mcp/tools/vinyl-plays.js'
 import { toOsloWallTime } from '../../lib/oslo-time.js'
 
 // The media tabs of Lesing, Sjåing and Musikk. Same queries and the same POST
@@ -300,6 +300,8 @@ export const ScrobblesView: FC<{ ctx: TabCtx; data: Page<ScrobbleRow> }> = ({ ct
 // --- Vinyl ------------------------------------------------------------------------
 
 type VinylPlay = Awaited<ReturnType<typeof getVinylPlays>>['plays'][number]
+type VinylFinder = Awaited<ReturnType<typeof getVinylCandidates>> & { fromDay: string; toDay: string }
+type VinylCandidate = VinylFinder['candidates'][number]
 
 const VINYL_SOURCE: Record<string, BadgeDef> = {
   scrobble_match: ['Frå scrobblar', 'blue', 'Funne i etterkant i scrobblane'],
@@ -308,7 +310,7 @@ const VINYL_SOURCE: Record<string, BadgeDef> = {
 }
 
 const NN_TIME = new Intl.DateTimeFormat('nn-NO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' })
-const vinylWhen = (p: VinylPlay) => {
+const vinylWhen = (p: { started_at: string; ended_at: string | null }) => {
   const start = new Date(p.started_at)
   const end = p.ended_at ? `–${NN_TIME.format(new Date(p.ended_at))}` : ''
   return `${nnDate(start)} kl. ${NN_TIME.format(start)}${end}`
@@ -317,11 +319,43 @@ const vinylWhen = (p: VinylPlay) => {
 const vinylDeleteConfirm = (p: VinylPlay) =>
   `return confirm(${JSON.stringify(`Slette avspelinga av ${p.album} (${vinylWhen(p)})? Scrobblane blir verande.`)})`
 
-export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date }> = ({ ctx, plays, now }) => (
+const CandidateMark: FC<{ c: VinylCandidate; finder: VinylFinder }> = ({ c, finder }) =>
+  c.logged_play_id ? null : (
+    <form method="post" action="/admin/vinyl/log" class="vinyl-del">
+      <input type="hidden" name="artist" value={c.artist} />
+      <input type="hidden" name="album" value={c.album} />
+      <input type="hidden" name="started_at" value={c.started_at} />
+      <input type="hidden" name="ended_at" value={c.ended_at} />
+      <input type="hidden" name="source" value="scrobble_match" />
+      <input type="hidden" name="return_from" value={finder.fromDay} />
+      <input type="hidden" name="return_to" value={finder.toDay} />
+      <button type="submit" class="r-act">Merk som vinyl</button>
+    </form>
+  )
+
+export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date; finder: VinylFinder }> = ({ ctx, plays, now, finder }) => (
   <CategoryPage {...ctx}
-    lead={`${nf(plays.length)} avspelingar på platespelaren`}
-    help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er scrobblar av albumet medan plata gjekk.</>}
+    lead={`${nf(plays.length)} ${plays.length === 1 ? 'avspeling' : 'avspelingar'} på platespelaren`}
+    help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er scrobblar av albumet medan plata gjekk. «Finn moglege avspelingar» listar kvart album spela spor etter spor i tidsrommet (minst fem spor, opp til 25 minutt mellom to spor så ei sidevending passar, og ny avspeling når første spor kjem att). Det er berre forslag: Last.fm veit ikkje om det var plata, så du merkjer sjølv.</>}
   >
+    <Section title="Finn moglege avspelingar" id="vinyl-find">
+      <form method="get" action={ctx.cat.href} class="vinyl-form vinyl-find-form">
+        <input type="hidden" name="tab" value="vinyl" />
+        <Field label="Frå"><input type="date" name="from" value={finder.fromDay} /></Field>
+        <Field label="Til"><input type="date" name="to" value={finder.toDay} /></Field>
+        <div class="vinyl-actions"><button type="submit" class="btn-ghost">Finn</button></div>
+      </form>
+      {finder.candidates.length === 0 && (
+        <div class="vinyl-none">Ingen album spela spor etter spor i dette tidsrommet.</div>
+      )}
+      {finder.candidates.map((c) => (
+        <Row title={c.album}
+          sub={join(c.artist, vinylWhen(c))}
+          badges={c.logged_play_id ? [['Logga', 'green', 'Alt logga som vinyl']] : []}
+          metric={nf(c.track_count)}
+          action={<CandidateMark c={c} finder={finder} />} />
+      ))}
+    </Section>
     <Section title="Logg ei avspeling" id="vinyl-add">
       <form method="post" action="/admin/vinyl/log" class="vinyl-form">
         <Field label="Artist"><input name="artist" required autocapitalize="off" spellcheck={false} /></Field>

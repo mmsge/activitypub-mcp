@@ -14,7 +14,8 @@ import {
 } from './media-query.js'
 import { runningJobs } from './media-router.js'
 import { getTheatre, getTheatreSchema } from '../mcp/tools/theatre.js'
-import { getVinylPlays, getVinylPlaysSchema } from '../mcp/tools/vinyl-plays.js'
+import { getVinylPlays, getVinylPlaysSchema, getVinylCandidates, getVinylCandidatesSchema } from '../mcp/tools/vinyl-plays.js'
+import { finderWindow } from './vinyl-admin.js'
 import { getPostBreakouts } from '../mcp/tools/post-breakouts.js'
 import { getThreadLeaderboard } from '../mcp/tools/thread-leaderboard.js'
 import { loadWalkFailures } from '../lib/thread-store.js'
@@ -157,8 +158,17 @@ const LOADERS: Record<string, Loader> = {
   // The same query get_vinyl_plays answers with (ADR 0079). Every play fits on one page
   // for years; 200 is the tool's own ceiling.
   'musikk/vinyl': async (c, ctx) => {
-    const { plays } = await getVinylPlays(getVinylPlaysSchema.parse({ limit: 200 }))
-    return c.html(<VinylView ctx={ctx} plays={plays} now={new Date()} />)
+    const now = new Date()
+    const win = finderWindow(opt(c, 'from'), opt(c, 'to'), now)
+    const [{ plays }, finder] = await Promise.all([
+      getVinylPlays(getVinylPlaysSchema.parse({ limit: 200 })),
+      // The window is whole days and the tool caps it at 92; a wider ask shows its first 92.
+      getVinylCandidates(getVinylCandidatesSchema.parse({
+        from: win.from.toISOString(),
+        to: new Date(Math.min(win.to.getTime(), win.from.getTime() + 92 * 86_400_000 - 1000)).toISOString(),
+      })),
+    ])
+    return c.html(<VinylView ctx={ctx} plays={plays} now={now} finder={{ ...finder, fromDay: win.fromDay, toDay: win.toDay }} />)
   },
   'musikk/konsertar': async (c, ctx) => {
     const [data, cities] = await Promise.all([

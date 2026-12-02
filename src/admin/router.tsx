@@ -59,7 +59,7 @@ import { applyTripPrune } from './prune-trips.js'
 import { resolveActorByHandle } from '../lib/fetch-actor.js'
 import { followFromAdmin, retryFollowFromAdmin, unfollowFromAdmin, type FollowOutcome } from './follow-admin.js'
 import { logger } from '../lib/logger.js'
-import { vinylFormToInput } from './vinyl-admin.js'
+import { vinylFormToInput, finderReturn } from './vinyl-admin.js'
 import { logVinylPlay, deleteVinylPlay, deleteVinylPlaySchema } from '../mcp/tools/vinyl-plays.js'
 
 const app = new Hono()
@@ -213,14 +213,16 @@ app.post('/follows/unfollow', bodyLimit({ maxSize: 4 * 1024 }), async (c) => {
 
 // Vinyl plays (ADR 0079): log and delete from Musikk → Vinyl. Same writers as the MCP
 // tools, so the tab, the tools and POST /vinyl/plays store one row shape.
-const vinylBack = (c: Context, key: 'notice' | 'error', message: string) =>
-  c.redirect(categoryHref('musikk', 'vinyl', { [key]: message }))
+const vinylBack = (c: Context, key: 'notice' | 'error', message: string, keep: Record<string, string> = {}) =>
+  c.redirect(categoryHref('musikk', 'vinyl', { ...keep, [key]: message }))
 
 app.post('/vinyl/log', bodyLimit({ maxSize: 8 * 1024 }), async (c) => {
-  const form = vinylFormToInput(await c.req.parseBody())
-  if (!form.ok) return vinylBack(c, 'error', form.message)
+  const body = await c.req.parseBody()
+  const keep = finderReturn(body)
+  const form = vinylFormToInput(body)
+  if (!form.ok) return vinylBack(c, 'error', form.message, keep)
   const { logged } = await logVinylPlay(form.input)
-  return vinylBack(c, 'notice', `Logga ${logged.album} av ${logged.artist}.`)
+  return vinylBack(c, 'notice', `Logga ${logged.album} av ${logged.artist}.`, keep)
 })
 
 app.post('/vinyl/delete', bodyLimit({ maxSize: 4 * 1024 }), async (c) => {

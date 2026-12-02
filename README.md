@@ -545,6 +545,7 @@ Or add it directly to an `.mcp.json` (project- or user-scoped):
 | `get_scrobbles` | "What did I listen to yesterday? Show my Aphex Twin scrobbles." |
 | `get_scrobble_stats` | "Who are my top artists this month? How many tracks have I scrobbled?" |
 | `get_vinyl_plays` | "What have I played on vinyl this month?" |
+| `get_vinyl_candidates` | "Which whole albums did I play last week that could have been vinyl?" |
 | `log_vinyl_play` / `delete_vinyl_play` | Writes: record or remove one play of a record on the turntable (ADR 0079). |
 | `get_scrobble_timeline` | "Show my listening by month. Which artist owned the summer of 2023?" |
 | `get_pages_timeline` | "How many pages did I read each week this autumn? Which book did I read most of in September?" |
