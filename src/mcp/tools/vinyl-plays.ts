@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { getDb } from '../../db/client.js'
-import { vinylPlays } from '../../db/schema.js'
+import { vinylPlays, scrobbles } from '../../db/schema.js'
+import { findAlbumRuns } from '../../lib/vinyl-candidates.js'
 import { and, asc, desc, eq, gte, ilike, lte, sql, type SQL } from 'drizzle-orm'
 
 /**
@@ -166,5 +167,63 @@ export async function getVinylPlays(input: z.infer<typeof getVinylPlaysSchema>) 
     count: rows.length,
     sort_order: input.sort_order,
     plays: rows.map((r) => present(r.play, Number(r.scrobbleCount))),
+  }
+}
+
+// ---- get_vinyl_candidates --------------------------------------------------
+
+export const getVinylCandidatesBaseSchema = z.object({
+  from: z.string().datetime({ offset: true }).describe('Start of the window (ISO datetime with offset).'),
+  to: z.string().datetime({ offset: true }).describe('End of the window (ISO datetime with offset).'),
+  min_tracks: z.number().int().min(2).max(50).default(5)
+    .describe('Fewest distinct tracks a run needs to count as a candidate.'),
+})
+
+export const getVinylCandidatesSchema = getVinylCandidatesBaseSchema.refine((v) => Date.parse(v.to) > Date.parse(v.from), { message: 'to must be after from', path: ['to'] })
+  .refine((v) => Date.parse(v.to) - Date.parse(v.from) <= 92 * 86_400_000, { message: 'At most 92 days at a time', path: ['to'] })
+
+/** A logged play this close to a run's start is taken to be that run. */
+const LOGGED_WINDOW_MS = 10 * 60_000
+const CANDIDATE_SCAN_LIMIT = 20_000
+
+export async function getVinylCandidates(input: z.infer<typeof getVinylCandidatesSchema>) {
+  const db = getDb()
+  const from = new Date(input.from)
+  const to = new Date(input.to)
+  const rows = await db
+    .select({ playedAt: scrobbles.playedAt, track: scrobbles.trackName, artist: scrobbles.artistName, album: scrobbles.albumName })
+    .from(scrobbles)
+    .where(and(gte(scrobbles.playedAt, from), lte(scrobbles.playedAt, to)))
+    .orderBy(asc(scrobbles.playedAt), asc(scrobbles.id))
+    .limit(CANDIDATE_SCAN_LIMIT)
+  const runs = findAlbumRuns(rows, input.min_tracks)
+
+  const logged = await db
+    .select({ id: vinylPlays.id, album: vinylPlays.albumName, startedAt: vinylPlays.startedAt })
+    .from(vinylPlays)
+    .where(and(
+      gte(vinylPlays.startedAt, new Date(from.getTime() - LOGGED_WINDOW_MS)),
+      lte(vinylPlays.startedAt, new Date(to.getTime() + LOGGED_WINDOW_MS)),
+    ))
+
+  return {
+    from: from.toISOString(),
+    to: to.toISOString(),
+    scanned: rows.length,
+    truncated: rows.length === CANDIDATE_SCAN_LIMIT,
+    candidates: runs.reverse().map((r) => {
+      const match = logged.find((l) => l.album === r.album
+        && Math.abs(l.startedAt.getTime() - r.startedAt.getTime()) <= LOGGED_WINDOW_MS)
+      return {
+        artist: r.artist,
+        album: r.album,
+        started_at: r.startedAt.toISOString(),
+        ended_at: r.endedAt.toISOString(),
+        track_count: r.tracks.length,
+        tracks: r.tracks,
+        logged_play_id: match?.id ?? null,
+        finale_url: finaleAlbumUrl(r.artist, r.album),
+      }
+    }),
   }
 }

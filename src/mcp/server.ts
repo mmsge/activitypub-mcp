@@ -47,6 +47,7 @@ import {
   getVinylPlaysSchema, getVinylPlays,
   logVinylPlayBaseSchema, logVinylPlaySchema, logVinylPlay,
   deleteVinylPlaySchema, deleteVinylPlay,
+  getVinylCandidatesBaseSchema, getVinylCandidatesSchema, getVinylCandidates,
 } from './tools/vinyl-plays.js'
 
 export function createMcpServer(): McpServer {
@@ -181,6 +182,20 @@ export function createMcpServer(): McpServer {
     getVinylPlaysSchema.shape,
     async (input) => {
       const result = await getVinylPlays(input as any)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'get_vinyl_candidates',
+    "Runs of scrobbles that could have been a record on the turntable (ADR 0080): one album played track after track, newest first. A run ends when the album changes, more than 25 minutes pass between two tracks (a side flip fits), or a track already in the run comes back (the record starting over). A double scrobble of the same track within a minute counts once. Each candidate: artist (the credit most tracks carry), album, started_at, ended_at (start of the last track), track_count, tracks in played order, logged_play_id (a vinyl play already logged within 10 minutes of the start, else null) and finale_url. A candidate is NOT a play: Last.fm cannot tell vinyl from a stream, so confirm with Markus before passing one to log_vinyl_play with source 'scrobble_match'. Window at most 92 days.",
+    getVinylCandidatesBaseSchema.shape,
+    async (input) => {
+      const parsed = getVinylCandidatesSchema.safeParse(input)
+      if (!parsed.success) {
+        return { content: [{ type: 'text', text: JSON.stringify({ error: parsed.error.issues }, null, 2) }], isError: true }
+      }
+      const result = await getVinylCandidates(parsed.data)
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
     }
   )

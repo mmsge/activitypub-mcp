@@ -30,3 +30,34 @@ describe('vinylFormToInput', () => {
     expect(vinylFormToInput({ ...form, tekaren_record_copy_id: 'x' })).toMatchObject({ ok: false })
   })
 })
+
+import { finderWindow, finderReturn } from './vinyl-admin.js'
+
+describe('the finder', () => {
+  const now = new Date('2026-12-02T17:00:00Z')
+
+  it('defaults to the last seven Oslo days, today included', () => {
+    const w = finderWindow(undefined, undefined, now)
+    expect(w.fromDay).toBe('2026-11-26')
+    expect(w.toDay).toBe('2026-12-02')
+    expect(w.from.toISOString()).toBe('2026-11-25T23:00:00.000Z')
+    expect(w.to.toISOString()).toBe('2026-12-02T22:59:59.000Z')
+  })
+
+  it('takes the days given and swaps a reversed pair', () => {
+    expect(finderWindow('2026-12-02', '2026-12-01', now)).toMatchObject({ fromDay: '2026-12-01', toDay: '2026-12-02' })
+    expect(finderWindow('nonsense', '', now).fromDay).toBe('2026-11-26')
+  })
+
+  it('marks a candidate from its exact instants, not as Oslo wall clock', () => {
+    const r = vinylFormToInput({
+      artist: 'Janove', album: 'Spindelvevriff', source: 'scrobble_match',
+      started_at: '2026-12-01T15:31:58.000Z', ended_at: '2026-12-01T16:00:58.000Z',
+    })
+    expect(r.ok && r.input.started_at).toBe('2026-12-01T15:31:58.000Z')
+  })
+
+  it('carries only well-formed days back to the page', () => {
+    expect(finderReturn({ return_from: '2026-12-01', return_to: 'x' })).toEqual({ from: '2026-12-01' })
+  })
+})
