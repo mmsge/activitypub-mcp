@@ -335,7 +335,7 @@ const CandidateMark: FC<{ c: VinylCandidate; finder: VinylFinder }> = ({ c, find
 
 export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date; finder: VinylFinder }> = ({ ctx, plays, now, finder }) => (
   <CategoryPage {...ctx}
-    lead={`${nf(plays.length)} avspelingar på platespelaren`}
+    lead={`${nf(plays.length)} ${plays.length === 1 ? 'avspeling' : 'avspelingar'} på platespelaren`}
     help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er scrobblar av albumet medan plata gjekk. «Finn moglege avspelingar» listar kvart album spela spor etter spor i tidsrommet (minst fem spor, opp til 25 minutt mellom to spor så ei sidevending passar, og ny avspeling når første spor kjem att). Det er berre forslag: Last.fm veit ikkje om det var plata, så du merkjer sjølv.</>}
   >
     <Section title="Finn moglege avspelingar" id="vinyl-find">
@@ -350,7 +350,7 @@ export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date; finder:
       )}
       {finder.candidates.map((c) => (
         <Row title={c.album}
-          sub={join(c.artist, vinylWhen(c), `${c.track_count} spor`)}
+          sub={join(c.artist, vinylWhen(c))}
           badges={c.logged_play_id ? [['Logga', 'green', 'Alt logga som vinyl']] : []}
           metric={nf(c.track_count)}
           action={<CandidateMark c={c} finder={finder} />} />
