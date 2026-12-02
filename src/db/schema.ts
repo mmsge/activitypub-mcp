@@ -705,6 +705,44 @@ export const scrobbles = pgTable('scrobbles', {
   uniqueIndex('scrobbles_dedupe_idx').on(t.playedAt, t.trackName, t.artistName),
 ])
 
+/**
+ * One play of a record on the turntable (ADR 0079).
+ *
+ * Last.fm does not say where a scrobble came from, so a vinyl play cannot be read off the
+ * `scrobbles` table, and that table must stay a faithful mirror (ADR 0030). This is the
+ * side table that says "this run of plays was the record". It never edits a scrobble.
+ *
+ * `artist_name` and `album_name` are spelled exactly as Last.fm spells the album, which
+ * is what Finale's `finale://album?name=…&artist=…` link takes, so a row maps straight
+ * onto the link an NFC sticker in the sleeve will carry.
+ *
+ * `started_at` is when the needle went down (the first track's scrobble, or the tap).
+ * `ended_at` is the last thing known about the end: the start of the last scrobbled track
+ * for a play matched from scrobbles, or null when nothing says when it stopped.
+ */
+export const vinylPlays = pgTable('vinyl_plays', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  artistName: text('artist_name').notNull(),
+  albumName: text('album_name').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  // 'scrobble_match' (found afterwards in the scrobbles), 'nfc' (a sleeve tap) or 'manual'.
+  source: text('source').notNull(),
+  // Which side, when a play is one side only ('A', 'B', 'C'…). Null means the whole record.
+  side: text('side'),
+  // The copy in Tekaren (`record_copy_id`), when known. Not a foreign key: Tekaren is
+  // another service with its own database.
+  tekarenRecordCopyId: integer('tekaren_record_copy_id'),
+  note: text('note'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('vinyl_plays_started_idx').on(t.startedAt),
+  // Logging the same play twice is an update, never a second play.
+  uniqueIndex('vinyl_plays_dedupe_idx').on(t.artistName, t.albumName, t.startedAt),
+  check('vinyl_plays_source_check', sql`${t.source} IN ('scrobble_match', 'nfc', 'manual')`),
+  check('vinyl_plays_ended_after_started', sql`${t.endedAt} IS NULL OR ${t.endedAt} >= ${t.startedAt}`),
+])
+
 // Watcher state for a head-to-head scrobble race (see src/lib/scrobble-race.ts).
 // One row per race id, so every configured race keeps its own spent milestones and its
 // own result. Keyed on the artist pairing until decision record 0052 — which could not
