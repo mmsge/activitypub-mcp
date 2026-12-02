@@ -38,6 +38,7 @@ import {
   getLineTripsSchema, getLineTrips,
 } from '../mcp/tools/railway-lines.js'
 import { publicOnly } from '../mcp/tools/scope.js'
+import { getVinylPlaysSchema, getVinylPlays } from '../mcp/tools/vinyl-plays.js'
 import { getGardenPagesSchema, getGardenPages } from '../mcp/tools/garden-pages.js'
 import { getGardenPageSchema, getGardenPage } from '../mcp/tools/garden-page.js'
 import { getBookDetailsSchema, getBookDetails } from '../mcp/tools/book-details.js'
@@ -217,6 +218,16 @@ export const endpoints: RestEndpoint[] = [
     description: 'Aggregate metrics over the stored Last.fm scrobbles: total play count, listening span (first/last played), and top artists, albums, or tracks by play count. Accepts the same artist/album/track filters as /scrobbles, so first_played_at/last_played_at/total_scrobbles can be scoped to one artist. Optionally bounded by a from/to time window.',
     schema: getScrobbleStatsSchema,
     handler: getScrobbleStats,
+    numbers: ['limit'],
+    booleans: [],
+    arrays: [],
+  },
+  {
+    path: '/vinyl-plays',
+    name: 'get_vinyl_plays',
+    description: "Plays of a record on the turntable, newest first (ADR 0079): artist, album (Last.fm spellings), started_at, ended_at, source ('scrobble_match', 'nfc' or 'manual'), side, tekaren_record_copy_id, note, finale_url and scrobble_count. Filter by artist/album (partial), from/to on started_at, or source. Read only; plays are written through the MCP tool log_vinyl_play or POST /vinyl/plays.",
+    schema: getVinylPlaysSchema,
+    handler: getVinylPlays,
     numbers: ['limit'],
     booleans: [],
     arrays: [],

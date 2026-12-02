@@ -1,0 +1,170 @@
+import { z } from 'zod'
+import { getDb } from '../../db/client.js'
+import { vinylPlays } from '../../db/schema.js'
+import { and, asc, desc, eq, gte, ilike, lte, sql, type SQL } from 'drizzle-orm'
+
+/**
+ * Vinyl plays (ADR 0079): which runs of plays were a record on the turntable.
+ *
+ * Three tools share this module. `get_vinyl_plays` reads, `log_vinyl_play` writes one play
+ * (an upsert on artist + album + start, so logging the same play twice corrects it), and
+ * `delete_vinyl_play` removes one by id. The `POST /vinyl/plays` route the NFC link will
+ * call goes through `logVinylPlay` too, so every way in writes the same row.
+ */
+
+export const VINYL_SOURCES = ['scrobble_match', 'nfc', 'manual'] as const
+
+/**
+ * The link Finale (Android) opens on the album's page. Both values are the Last.fm
+ * spellings, URL-encoded the way URLSearchParams does it (space as `+`), which Finale
+ * decodes. Kept here so the sticker writer and this archive agree on one form.
+ */
+export function finaleAlbumUrl(artist: string, album: string): string {
+  const q = new URLSearchParams({ name: album, artist })
+  return `finale://album?${q.toString()}`
+}
+
+// ---- log_vinyl_play --------------------------------------------------------
+
+export const logVinylPlayBaseSchema = z.object({
+  artist: z.string().trim().min(1).max(500)
+    .describe('Album artist exactly as Last.fm spells it (the `artist` of the Finale album link).'),
+  album: z.string().trim().min(1).max(500)
+    .describe('Album title exactly as Last.fm spells it (the `name` of the Finale album link).'),
+  started_at: z.string().datetime({ offset: true })
+    .describe('When the needle went down: the first track\'s scrobble time, or the moment of the tap. ISO datetime with offset.'),
+  ended_at: z.string().datetime({ offset: true }).optional()
+    .describe('The last thing known about the end, e.g. the start of the last scrobbled track. Omit when unknown.'),
+  source: z.enum(VINYL_SOURCES).default('manual')
+    .describe("'scrobble_match' (found afterwards in the scrobbles), 'nfc' (a sleeve tap) or 'manual'."),
+  side: z.string().trim().regex(/^[A-Z]$/).optional()
+    .describe('One side only (A, B, C…). Omit for the whole record.'),
+  tekaren_record_copy_id: z.number().int().positive().optional()
+    .describe('The record copy in Tekaren, when known.'),
+  note: z.string().trim().max(2000).optional(),
+})
+
+export const logVinylPlaySchema = logVinylPlayBaseSchema.refine((v) => !v.ended_at || Date.parse(v.ended_at) >= Date.parse(v.started_at), {
+  message: 'ended_at must not be before started_at',
+  path: ['ended_at'],
+})
+
+export type LogVinylPlayInput = z.infer<typeof logVinylPlaySchema>
+
+/** The row a writer stores, separated from the database so it can be tested on its own. */
+export function vinylPlayRow(input: LogVinylPlayInput) {
+  return {
+    artistName: input.artist,
+    albumName: input.album,
+    startedAt: new Date(input.started_at),
+    endedAt: input.ended_at ? new Date(input.ended_at) : null,
+    source: input.source,
+    side: input.side ?? null,
+    tekarenRecordCopyId: input.tekaren_record_copy_id ?? null,
+    note: input.note ?? null,
+  }
+}
+
+type VinylPlayRecord = typeof vinylPlays.$inferSelect
+
+function present(row: VinylPlayRecord, scrobbleCount?: number) {
+  return {
+    id: row.id,
+    artist: row.artistName,
+    album: row.albumName,
+    started_at: row.startedAt.toISOString(),
+    ended_at: row.endedAt ? row.endedAt.toISOString() : null,
+    source: row.source,
+    side: row.side,
+    tekaren_record_copy_id: row.tekarenRecordCopyId,
+    note: row.note,
+    finale_url: finaleAlbumUrl(row.artistName, row.albumName),
+    ...(scrobbleCount !== undefined ? { scrobble_count: scrobbleCount } : {}),
+  }
+}
+
+export async function logVinylPlay(input: LogVinylPlayInput) {
+  const db = getDb()
+  const row = vinylPlayRow(input)
+  const [stored] = await db
+    .insert(vinylPlays)
+    .values(row)
+    .onConflictDoUpdate({
+      target: [vinylPlays.artistName, vinylPlays.albumName, vinylPlays.startedAt],
+      set: {
+        endedAt: row.endedAt,
+        source: row.source,
+        side: row.side,
+        tekarenRecordCopyId: row.tekarenRecordCopyId,
+        note: row.note,
+      },
+    })
+    .returning()
+  return { logged: present(stored) }
+}
+
+// ---- delete_vinyl_play -----------------------------------------------------
+
+export const deleteVinylPlaySchema = z.object({
+  id: z.string().uuid().describe('The play\'s id, from get_vinyl_plays.'),
+})
+
+export async function deleteVinylPlay(input: z.infer<typeof deleteVinylPlaySchema>) {
+  const db = getDb()
+  const [gone] = await db.delete(vinylPlays).where(eq(vinylPlays.id, input.id)).returning()
+  if (!gone) return { error: `No vinyl play with id ${input.id}` }
+  return { deleted: present(gone) }
+}
+
+// ---- get_vinyl_plays -------------------------------------------------------
+
+export const getVinylPlaysSchema = z.object({
+  artist: z.string().optional().describe('Filter by artist (case-insensitive, partial match)'),
+  album: z.string().optional().describe('Filter by album (case-insensitive, partial match)'),
+  from: z.string().optional().describe('Only plays started at or after this ISO datetime'),
+  to: z.string().optional().describe('Only plays started at or before this ISO datetime'),
+  source: z.enum(VINYL_SOURCES).optional(),
+  sort_order: z.enum(['asc', 'desc']).default('desc'),
+  limit: z.number().int().min(1).max(200).default(50),
+})
+
+export function buildVinylConditions(input: z.infer<typeof getVinylPlaysSchema>): SQL[] {
+  const conditions: SQL[] = []
+  if (input.artist) conditions.push(ilike(vinylPlays.artistName, `%${input.artist}%`))
+  if (input.album) conditions.push(ilike(vinylPlays.albumName, `%${input.album}%`))
+  if (input.from) conditions.push(gte(vinylPlays.startedAt, new Date(input.from)))
+  if (input.to) conditions.push(lte(vinylPlays.startedAt, new Date(input.to)))
+  if (input.source) conditions.push(eq(vinylPlays.source, input.source))
+  return conditions
+}
+
+/**
+ * Scrobbles of the play's album between its start and its end. Matched on album name
+ * only, because a featured track is filed under its own artist credit ("Maisie Peters &
+ * Julia Michaels") while the album stays the same. With no `ended_at`, the window is two
+ * hours, longer than any single LP.
+ */
+const scrobbleCountExpr = sql<number>`(
+  SELECT count(*)::int FROM scrobbles s
+  WHERE s.album_name = ${vinylPlays.albumName}
+    AND s.played_at >= ${vinylPlays.startedAt}
+    AND s.played_at <= coalesce(${vinylPlays.endedAt}, ${vinylPlays.startedAt} + interval '2 hours')
+)`
+
+export async function getVinylPlays(input: z.infer<typeof getVinylPlaysSchema>) {
+  const db = getDb()
+  const conditions = buildVinylConditions(input)
+  const order = input.sort_order === 'asc' ? asc : desc
+  const rows = await db
+    .select({ play: vinylPlays, scrobbleCount: scrobbleCountExpr })
+    .from(vinylPlays)
+    .where(conditions.length ? and(...conditions) : undefined)
+    .orderBy(order(vinylPlays.startedAt), order(vinylPlays.id))
+    .limit(input.limit)
+
+  return {
+    count: rows.length,
+    sort_order: input.sort_order,
+    plays: rows.map((r) => present(r.play, Number(r.scrobbleCount))),
+  }
+}

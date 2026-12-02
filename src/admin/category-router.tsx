@@ -14,6 +14,7 @@ import {
 } from './media-query.js'
 import { runningJobs } from './media-router.js'
 import { getTheatre, getTheatreSchema } from '../mcp/tools/theatre.js'
+import { getVinylPlays, getVinylPlaysSchema } from '../mcp/tools/vinyl-plays.js'
 import { getPostBreakouts } from '../mcp/tools/post-breakouts.js'
 import { getThreadLeaderboard } from '../mcp/tools/thread-leaderboard.js'
 import { loadWalkFailures } from '../lib/thread-store.js'
@@ -23,7 +24,7 @@ import { streamEnabled } from '../stream/host.js'
 import { parseSources } from '../stream/sources.js'
 import { endpoints } from '../rest/table.js'
 import {
-  BooksView, WatchedView, CatalogueView, GigsView, TheatreView, ScrobblesView, YoutubeView, type TabCtx,
+  BooksView, WatchedView, CatalogueView, GigsView, TheatreView, ScrobblesView, VinylView, YoutubeView, type TabCtx,
 } from './views/media-tabs.js'
 import { CategoryPage } from './views/kit.js'
 import {
@@ -152,6 +153,12 @@ const LOADERS: Record<string, Loader> = {
       artist: opt(c, 'artist'), album: opt(c, 'album'), sort: c.req.query('sort') === 'recent' ? 'recent' : 'plays',
     }, pageOf(c))
     return c.html(<ScrobblesView ctx={ctx} data={data} />)
+  },
+  // The same query get_vinyl_plays answers with (ADR 0079). Every play fits on one page
+  // for years; 200 is the tool's own ceiling.
+  'musikk/vinyl': async (c, ctx) => {
+    const { plays } = await getVinylPlays(getVinylPlaysSchema.parse({ limit: 200 }))
+    return c.html(<VinylView ctx={ctx} plays={plays} now={new Date()} />)
   },
   'musikk/konsertar': async (c, ctx) => {
     const [data, cities] = await Promise.all([

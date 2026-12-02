@@ -59,6 +59,8 @@ import { applyTripPrune } from './prune-trips.js'
 import { resolveActorByHandle } from '../lib/fetch-actor.js'
 import { followFromAdmin, retryFollowFromAdmin, unfollowFromAdmin, type FollowOutcome } from './follow-admin.js'
 import { logger } from '../lib/logger.js'
+import { vinylFormToInput } from './vinyl-admin.js'
+import { logVinylPlay, deleteVinylPlay, deleteVinylPlaySchema } from '../mcp/tools/vinyl-plays.js'
 
 const app = new Hono()
 
@@ -207,6 +209,27 @@ app.post('/follows/unfollow', bodyLimit({ maxSize: 4 * 1024 }), async (c) => {
   const apId = typeof body['actor'] === 'string' ? body['actor'] : ''
   if (!apId) return followsBack(c, { ok: false, message: 'Mangla aktøren' })
   return followsBack(c, await unfollowFromAdmin(apId))
+})
+
+// Vinyl plays (ADR 0079): log and delete from Musikk → Vinyl. Same writers as the MCP
+// tools, so the tab, the tools and POST /vinyl/plays store one row shape.
+const vinylBack = (c: Context, key: 'notice' | 'error', message: string) =>
+  c.redirect(categoryHref('musikk', 'vinyl', { [key]: message }))
+
+app.post('/vinyl/log', bodyLimit({ maxSize: 8 * 1024 }), async (c) => {
+  const form = vinylFormToInput(await c.req.parseBody())
+  if (!form.ok) return vinylBack(c, 'error', form.message)
+  const { logged } = await logVinylPlay(form.input)
+  return vinylBack(c, 'notice', `Logga ${logged.album} av ${logged.artist}.`)
+})
+
+app.post('/vinyl/delete', bodyLimit({ maxSize: 4 * 1024 }), async (c) => {
+  const body = await c.req.parseBody()
+  const parsed = deleteVinylPlaySchema.safeParse({ id: typeof body['id'] === 'string' ? body['id'] : '' })
+  if (!parsed.success) return vinylBack(c, 'error', 'Mangla avspelinga')
+  const result = await deleteVinylPlay(parsed.data)
+  if ('error' in result) return vinylBack(c, 'error', 'Fann ikkje avspelinga. Ho er kanskje alt sletta.')
+  return vinylBack(c, 'notice', `Sletta avspelinga av ${result.deleted.album}.`)
 })
 
 // Logs. The page and its 10s poll run the same query, so it lives in one place.

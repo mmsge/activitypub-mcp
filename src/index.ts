@@ -13,6 +13,7 @@ import { mcpRouter } from './mcp/router.js'
 import { oauthRouter } from './oauth/router.js'
 import { oauthWellknownRouter } from './oauth/wellknown.js'
 import { restRouter } from './rest/router.js'
+import { vinylLogRouter } from './rest/vinyl-log.js'
 import { startScheduler } from './jobs/scheduler.js'
 import { syncFollows } from './jobs/sync-follows.js'
 import { syncScrobbles } from './jobs/sync-scrobbles.js'
@@ -67,6 +68,9 @@ app.route('/oauth', oauthRouter)
 
 // REST API (same data as MCP, for non-MCP collectors)
 app.route('/api/v1', restRouter)
+
+// The one write route: logging a vinyl play, behind its own key (ADR 0079)
+app.route('/vinyl', vinylLogRouter)
 
 // Admin UI
 app.route('/admin', adminRouter)
