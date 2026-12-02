@@ -43,6 +43,11 @@ import { getLinkedinPostsSchema, getLinkedinPosts, getLinkedinPostSchema, getLin
 import { getLinkedinStatsSchema, getLinkedinStats } from './tools/linkedin-stats.js'
 import { getThreadLeaderboardSchema, getThreadLeaderboard } from './tools/thread-leaderboard.js'
 import { getThreadTreeSchema, getThreadTree } from './tools/thread-tree.js'
+import {
+  getVinylPlaysSchema, getVinylPlays,
+  logVinylPlayBaseSchema, logVinylPlaySchema, logVinylPlay,
+  deleteVinylPlaySchema, deleteVinylPlay,
+} from './tools/vinyl-plays.js'
 
 export function createMcpServer(): McpServer {
   const server = new McpServer({
@@ -166,6 +171,40 @@ export function createMcpServer(): McpServer {
     getScrobbleStatsSchema.shape,
     async (input) => {
       const result = await getScrobbleStats(input as any)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'get_vinyl_plays',
+    "Plays of a record on the turntable, newest first (ADR 0079). Last.fm never says where a scrobble came from, so this is the archive's own record of which plays were vinyl: one row per play with artist and album (Last.fm spellings), started_at, ended_at (the start of the last scrobbled track, or null when unknown), source ('scrobble_match', 'nfc' or 'manual'), side (null for the whole record), tekaren_record_copy_id, note, finale_url (the finale://album link for the record) and scrobble_count (scrobbles of that album inside the play's window, two hours when ended_at is null). Filter by artist/album (partial), a from/to window on started_at, or source.",
+    getVinylPlaysSchema.shape,
+    async (input) => {
+      const result = await getVinylPlays(input as any)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'log_vinyl_play',
+    "Record one play of a record on the turntable (ADR 0079). WRITES to the archive. artist and album must be spelled as Last.fm spells the album; started_at is when the needle went down. Logging the same artist + album + started_at again updates that play instead of adding a second one, so a correction is a re-log. Never touches the scrobbles themselves.",
+    logVinylPlayBaseSchema.shape,
+    async (input) => {
+      const parsed = logVinylPlaySchema.safeParse(input)
+      if (!parsed.success) {
+        return { content: [{ type: 'text', text: JSON.stringify({ error: parsed.error.issues }, null, 2) }], isError: true }
+      }
+      const result = await logVinylPlay(parsed.data)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'delete_vinyl_play',
+    'Remove one vinyl play by its id from get_vinyl_plays (ADR 0079). WRITES to the archive. Use it for a play logged by mistake; to correct a play, log it again with the same artist, album and started_at.',
+    deleteVinylPlaySchema.shape,
+    async (input) => {
+      const result = await deleteVinylPlay(input as any)
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
     }
   )
