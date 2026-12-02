@@ -1098,6 +1098,119 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Disabled" }
 
+  /api/v1/vinyl-plays:
+    get:
+      tags: [REST API]
+      summary: Plays of a record on the turntable
+      description: |
+        Which plays were vinyl (ADR 0079). Last.fm never records where a scrobble came
+        from, so this is the archive's own record, kept beside the scrobbles and never
+        editing them. One row per play, newest first. `finale_url` is the
+        `finale://album` link for the record; `scrobble_count` counts that album's
+        scrobbles inside the play's window (two hours when `ended_at` is null).
+      operationId: getVinylPlaysGet
+      parameters:
+        - { name: artist, in: query, schema: { type: string } }
+        - { name: album, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - {
+            name: source,
+            in: query,
+            schema: { type: string, enum: [scrobble_match, nfc, manual] },
+          }
+        - {
+            name: sort_order,
+            in: query,
+            schema: { type: string, enum: [asc, desc], default: desc },
+          }
+        - {
+            name: limit,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 200, default: 50 },
+          }
+      responses:
+        "200":
+          description: Vinyl plays.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VinylPlaysResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+    post:
+      tags: [REST API]
+      summary: Plays of a record on the turntable (JSON body)
+      operationId: getVinylPlaysPost
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                artist: { type: string }
+                album: { type: string }
+                from: { type: string, format: date-time }
+                to: { type: string, format: date-time }
+                source: { type: string, enum: [scrobble_match, nfc, manual] }
+                sort_order: { type: string, enum: [asc, desc], default: desc }
+                limit: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Vinyl plays.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VinylPlaysResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/plays:
+    post:
+      tags: [REST API]
+      summary: Log a vinyl play
+      description: |
+        The one route that writes (ADR 0079), built for the NFC sticker link. It takes
+        `VINYL_LOG_KEY` only, never the read-only REST key, and answers 503 while that
+        key is unset. The body is the `log_vinyl_play` tool input; `source` defaults to
+        `nfc` here. Logging the same artist, album and `started_at` again updates that
+        play.
+      operationId: logVinylPlay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [artist, album, started_at]
+              properties:
+                artist: { type: string, description: Last.fm spelling. }
+                album: { type: string, description: Last.fm spelling. }
+                started_at: { type: string, format: date-time }
+                ended_at: { type: string, format: date-time }
+                source:
+                  {
+                    type: string,
+                    enum: [scrobble_match, nfc, manual],
+                    default: nfc,
+                  }
+                side: { type: string, pattern: "^[A-Z]$" }
+                tekaren_record_copy_id: { type: integer, minimum: 1 }
+                note: { type: string, maxLength: 2000 }
+      responses:
+        "200":
+          description: The play as stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  logged: { $ref: "#/components/schemas/VinylPlay" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
   /api/v1/scrobble-timeline:
     get:
       tags: [REST API]
@@ -6188,6 +6301,30 @@ components:
         scrobbles:
           type: array
           items: { $ref: "#/components/schemas/Scrobble" }
+
+    VinylPlay:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        artist: { type: string }
+        album: { type: string }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: [string, "null"], format: date-time }
+        source: { type: string, enum: [scrobble_match, nfc, manual] }
+        side: { type: [string, "null"] }
+        tekaren_record_copy_id: { type: [integer, "null"] }
+        note: { type: [string, "null"] }
+        finale_url: { type: string }
+        scrobble_count: { type: integer }
+
+    VinylPlaysResponse:
+      type: object
+      properties:
+        count: { type: integer }
+        sort_order: { type: string, enum: [asc, desc] }
+        plays:
+          type: array
+          items: { $ref: "#/components/schemas/VinylPlay" }
 
     ScrobbleStatsResponse:
       type: object

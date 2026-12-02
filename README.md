@@ -544,6 +544,8 @@ Or add it directly to an `.mcp.json` (project- or user-scoped):
 | `get_recent_activities` | "What has come in recently?" |
 | `get_scrobbles` | "What did I listen to yesterday? Show my Aphex Twin scrobbles." |
 | `get_scrobble_stats` | "Who are my top artists this month? How many tracks have I scrobbled?" |
+| `get_vinyl_plays` | "What have I played on vinyl this month?" |
+| `log_vinyl_play` / `delete_vinyl_play` | Writes: record or remove one play of a record on the turntable (ADR 0079). |
 | `get_scrobble_timeline` | "Show my listening by month. Which artist owned the summer of 2023?" |
 | `get_pages_timeline` | "How many pages did I read each week this autumn? Which book did I read most of in September?" |
 | `get_journal_entries` | "Show my StoryGraph journal for last week. When did I start Nora?" |
@@ -1441,6 +1443,7 @@ All paths accept `GET`, `QUERY`, and `POST`.
 | `/reading-events` | `get_reading_events` | `actor_handle`, `event_type`, `limit`, `since`, `sort_order`, `cursor` |
 | `/scrobbles` | `get_scrobbles` | `artist`, `album`, `track`, `from`, `to`, `since`, `sort_order`, `limit`, `page`, `cursor` |
 | `/scrobble-stats` | `get_scrobble_stats` | `artist`, `album`, `track`, `from`, `to`, `since`, `group_by`, `limit` |
+| `/vinyl-plays` | `get_vinyl_plays` | `artist`, `album`, `from`, `to`, `source`, `sort_order`, `limit` |
 | `/scrobble-timeline` | `get_scrobble_timeline` | `artist`, `album`, `track`, `from`, `to`, `bucket`, `group_by`, `top_n`, `min_plays`, `timezone`, `include_empty_buckets` |
 | `/pages-timeline` | `get_pages_timeline` | `from`, `to`, `bucket`, `book`, `top_n`, `include_empty_buckets` |
 | `/journal-entries` | `get_journal_entries` | `from`, `to`, `book`, `kind`, `include_deleted`, `limit`, `cursor` |

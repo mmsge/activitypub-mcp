@@ -186,6 +186,24 @@ Rules not to "simplify" back:
   release by the tool only; the notifier reads `races.json`. Remove them from
   `/srv/bot/.env`.
 
+## Vinyl plays
+
+Last.fm cannot say a scrobble came from the turntable, so `vinyl_plays` says it: one row per
+play of a record, beside `scrobbles` and never editing them. `get_vinyl_plays`,
+`/api/v1/vinyl-plays`, and the writers `log_vinyl_play`, `delete_vinyl_play` and
+`POST /vinyl/plays`. See ADR 0079.
+
+Rules not to "simplify" back:
+
+- **Artist and album are the Last.fm spellings**, the two values Finale's
+  `finale://album?name=…&artist=…` link takes. Normalising them breaks the sticker link.
+- **A log is an upsert on (artist, album, started_at).** A double tap or a re-run backfill
+  must correct a play, never add a second one.
+- **`POST /vinyl/plays` takes `VINYL_LOG_KEY` only and lives outside `/api/v1`.** That
+  router is read-only and every route on it accepts the read key, which other sites hold.
+- **`scrobble_count` matches on album only.** A featured track is filed under its own
+  artist credit ("Maisie Peters & Julia Michaels") on the same album.
+
 ## Convergence watcher
 
 Two monotonic counters over the same archive — `total_scrobbles` and `total_km` — and an
