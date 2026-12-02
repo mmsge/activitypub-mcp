@@ -206,6 +206,10 @@ Rules not to "simplify" back:
 - **Candidates are suggestions, never logged automatically** (ADR 0080). `findAlbumRuns`
   cuts a run on a new album, a gap over 25 minutes, or a track coming back (the record
   restarting); a double scrobble within a minute counts once.
+- **Singles come from the shelf, not a lower minimum** (ADR 0081). `findOwnedRuns` matches
+  scrobbles against Tekaren's owned records (`TEKAREN_READ_KEY`) and keeps runs of any
+  length; lowering `min_tracks` would list every song streamed on its own. A failed
+  Tekaren read must never break the finder.
 - **`scrobble_count` matches on album only.** A featured track is filed under its own
   artist credit ("Maisie Peters & Julia Michaels") on the same album.
 

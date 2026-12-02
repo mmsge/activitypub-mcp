@@ -86,5 +86,7 @@ export function finderReturn(body: Record<string, unknown>): Record<string, stri
     const v = str(body[`return_${k}`])
     if (DAY_RE.test(v)) out[k] = v
   }
+  const q = str(body['return_q'])
+  if (q.length >= 2 && q.length <= 100) out['q'] = q
   return out
 }
