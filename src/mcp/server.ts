@@ -39,6 +39,7 @@ import { getTheatreSchema, getTheatre, getTheatreDetailsSchema, getTheatreDetail
 import { getHashtagStatsSchema, getHashtagStats, getHashtagTrendsSchema, getHashtagTrends } from './tools/hashtag-stats.js'
 import { getEngagementSchema, getEngagement, getEngagementTrendsSchema, getEngagementTrends } from './tools/engagement.js'
 import { getActorEngagementTrendsSchema, getActorEngagementTrends } from './tools/actor-engagement-trends.js'
+import { getTopPostsSchema, getTopPosts } from './tools/top-posts.js'
 import { getLinkedinPostsSchema, getLinkedinPosts, getLinkedinPostSchema, getLinkedinPost } from './tools/linkedin-posts.js'
 import { getLinkedinStatsSchema, getLinkedinStats } from './tools/linkedin-stats.js'
 import { getThreadLeaderboardSchema, getThreadLeaderboard } from './tools/thread-leaderboard.js'
@@ -590,6 +591,16 @@ export function createMcpServer(): McpServer {
     getActorEngagementTrendsSchema.shape,
     async (input) => {
       const result = await getActorEngagementTrends(input as any)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'get_top_posts',
+    "An actor's most popular posts over a window, ranked by engagement from the stored snapshots, plus the typical post in that window. Use it for 'which of my posts did best this month' and 'how many likes does a post of mine usually get'. sort_by=score (default: favourites*1 + reblogs*3 + replies*2, the breakout weights, the same score get_post_breakouts reports) or favourites|reblogs|replies. Ranking uses each post's PEAK across its snapshot history, so an un-favourite never drops a post from the list; each row also carries its latest counts. By default it ranks across ALL followed actors; pass actor_handle to narrow to one account. exclude_replies (default true) and object_types (default [\"Note\",\"Question\"]) match get_actor_engagement_trends; from/to/since bound published_at. `per_post` gives the mean, median and sum of the latest counts over sampled posts, and `coverage` says how many posts in the window have a snapshot: only sampled posts are ranked or averaged. Unlike get_actor_posts' sort_by likes, which reads the count stored when a Mastodon post arrived (often 0), this reads the live counts the sampler records.",
+    getTopPostsSchema.shape,
+    async (input) => {
+      const result = await getTopPosts(input as any)
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
     }
   )
