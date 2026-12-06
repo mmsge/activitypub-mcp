@@ -554,6 +554,7 @@ Or add it directly to an `.mcp.json` (project- or user-scoped):
 | `get_scrobble_race` | "How far behind The Good Witch is Florescence? When will it overtake?" |
 | `get_youtube_watches` | "What did I watch on YouTube yesterday? Show every Any Austin video I've opened." |
 | `get_youtube_stats` | "Which channels do I watch most? What hour of day do I watch at? How many Shorts?" |
+| `get_top_posts` | "Which of my posts did best this month? How many likes, boosts and replies does a post of mine usually get?" |
 | `get_post_breakouts` | "Which of my posts are doing unusually well? Where does my engagement bar sit right now? Why haven't I had an alert?" |
 | `get_reading_events` | "Show my reading timeline. When did I start and finish each book? What have I quoted?" |
 | `get_reading_stats` | "What's the average length of the books I read in 2026? How many pages have I read this year? Which subjects do I read most?" |
