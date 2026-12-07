@@ -3,7 +3,9 @@ import { getDb } from '../../db/client.js'
 import { vinylPlays, scrobbles } from '../../db/schema.js'
 import { findAlbumRuns, findOwnedRuns, findSearchRuns, recordFor, recordForAlbumRun, type OwnedRecord } from '../../lib/vinyl-candidates.js'
 import { fetchOwnedRecords, type OwnedRecordsResult } from '../../lib/tekaren.js'
-import { and, asc, desc, eq, gte, ilike, lte, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, ilike, lte, or, type SQL } from 'drizzle-orm'
+import { membersOf } from '../../lib/vinyl-play-store.js'
+import { countPlays } from '../../lib/vinyl-play-tracks.js'
 
 /**
  * Vinyl plays (ADR 0079): which runs of plays were a record on the turntable.
@@ -128,6 +130,8 @@ export const getVinylPlaysSchema = z.object({
   source: z.enum(VINYL_SOURCES).optional(),
   sort_order: z.enum(['asc', 'desc']).default('desc'),
   limit: z.number().int().min(1).max(200).default(50),
+  include_scrobbles: z.boolean().default(false)
+    .describe('Also return each play\'s scrobbles in play order (track, artist, album tag, played_at, attached, missing). Off by default, so the usual answer keeps its shape.'),
 })
 
 export function buildVinylConditions(input: z.infer<typeof getVinylPlaysSchema>): SQL[] {
@@ -140,34 +144,35 @@ export function buildVinylConditions(input: z.infer<typeof getVinylPlaysSchema>)
   return conditions
 }
 
-/**
- * Scrobbles of the play's album between its start and its end. Matched on album name
- * only, because a featured track is filed under its own artist credit ("Maisie Peters &
- * Julia Michaels") while the album stays the same. With no `ended_at`, the window is two
- * hours, longer than any single LP.
- */
-const scrobbleCountExpr = sql<number>`(
-  SELECT count(*)::int FROM scrobbles s
-  WHERE s.album_name = ${vinylPlays.albumName}
-    AND s.played_at >= ${vinylPlays.startedAt}
-    AND s.played_at <= coalesce(${vinylPlays.endedAt}, ${vinylPlays.startedAt} + interval '2 hours')
-)`
-
 export async function getVinylPlays(input: z.infer<typeof getVinylPlaysSchema>) {
   const db = getDb()
   const conditions = buildVinylConditions(input)
   const order = input.sort_order === 'asc' ? asc : desc
   const rows = await db
-    .select({ play: vinylPlays, scrobbleCount: scrobbleCountExpr })
+    .select()
     .from(vinylPlays)
     .where(conditions.length ? and(...conditions) : undefined)
     .orderBy(order(vinylPlays.startedAt), order(vinylPlays.id))
     .limit(input.limit)
 
+  // A play is its album's scrobbles inside its window, plus the ones attached to it, minus
+  // the ones excluded (ADR 0082, amending 0079's album-only count).
+  const members = await membersOf(rows)
   return {
     count: rows.length,
     sort_order: input.sort_order,
-    plays: rows.map((r) => present(r.play, Number(r.scrobbleCount))),
+    plays: rows.map((r) => {
+      const m = members.get(r.id)?.members ?? []
+      return {
+        ...present(r, countPlays(m)),
+        ...(input.include_scrobbles ? {
+          scrobbles: m.map((s) => ({
+            track: s.track, artist: s.artist, album: s.album, played_at: s.played_at,
+            attached: s.how === 'attached', missing: s.missing,
+          })),
+        } : {}),
+      }
+    }),
   }
 }
 

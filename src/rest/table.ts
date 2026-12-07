@@ -225,11 +225,11 @@ export const endpoints: RestEndpoint[] = [
   {
     path: '/vinyl-plays',
     name: 'get_vinyl_plays',
-    description: "Plays of a record on the turntable, newest first (ADR 0079): artist, album (Last.fm spellings), started_at, ended_at, source ('scrobble_match', 'nfc' or 'manual'), side, tekaren_record_copy_id, note, finale_url and scrobble_count. Filter by artist/album (partial), from/to on started_at, or source. Read only; plays are written through the MCP tool log_vinyl_play or POST /vinyl/plays.",
+    description: "Plays of a record on the turntable, newest first (ADR 0079): artist, album (Last.fm spellings), started_at, ended_at, source ('scrobble_match', 'nfc' or 'manual'), side, tekaren_record_copy_id, note, finale_url and scrobble_count (the album's scrobbles in the play's window, plus attached ones, minus excluded ones, a double scrobble counted once; ADR 0082). include_scrobbles=true adds each play's scrobbles (track, artist, album tag, played_at, attached, missing). Filter by artist/album (partial), from/to on started_at, or source. Read only; plays are written through the MCP tool log_vinyl_play or POST /vinyl/plays.",
     schema: getVinylPlaysSchema,
     handler: getVinylPlays,
     numbers: ['limit'],
-    booleans: [],
+    booleans: ['include_scrobbles'],
     arrays: [],
   },
   {

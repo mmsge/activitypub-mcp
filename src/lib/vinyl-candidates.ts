@@ -90,7 +90,10 @@ export interface OwnedRecord {
   artist: string | null
   album_title: string | null
   format: string
-  tracks: { number: string | null; title: string; length_s?: number | null }[]
+  /** How far to trust the tracks (Tekaren ADR 0071): 'release', 'representative' (a stand-in
+   * from the release group), 'manual', or null with none. Absent on an older Tekaren. */
+  tracklist_source?: string | null
+  tracks: { position?: number | null; number: string | null; title: string; length_s?: number | null }[]
 }
 
 export interface OwnedRun {
@@ -105,7 +108,7 @@ export interface OwnedRun {
 
 /**
  * A title or name reduced for matching: case, accents, curly quotes, a trailing
- * "(feat. …)", "- Remastered 2011" and punctuation do not count. Letters like ø and æ
+ * "(feat. …)", "- Remastered 2011" or "(Remastered)" and punctuation do not count. Letters like ø and æ
  * are kept, since they are not accents.
  */
 export function matchKey(s: string | null | undefined): string {
@@ -115,6 +118,7 @@ export function matchKey(s: string | null | undefined): string {
     .replace(/[’‘`´]/g, "'")
     .replace(/\s*[([](feat|ft|with|med)\.?\s[^)\]]*[)\]]/g, '')
     .replace(/\s+-\s+(\d{4}\s+)?(remaster(ed)?|single version|radio edit|mono|stereo)\b.*$/g, '')
+    .replace(/\s*[([](\d{4}\s+)?(remaster(ed)?|single version|radio edit|mono|stereo)\b[^)\]]*[)\]]/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
 }
