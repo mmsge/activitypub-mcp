@@ -210,8 +210,16 @@ Rules not to "simplify" back:
   scrobbles against Tekaren's owned records (`TEKAREN_READ_KEY`) and keeps runs of any
   length; lowering `min_tracks` would list every song streamed on its own. A failed
   Tekaren read must never break the finder.
-- **`scrobble_count` matches on album only.** A featured track is filed under its own
-  artist credit ("Maisie Peters & Julia Michaels") on the same album.
+- **`scrobble_count` is the album rule plus attached, minus excluded** (ADR 0082). The album
+  rule still matches on album only, because a featured track is filed under its own artist
+  credit ("Maisie Peters & Julia Michaels") on the same album. A double scrobble within a
+  minute counts once.
+- **Attaching never edits `scrobbles`.** `vinyl_play_scrobbles` has no foreign key to it on
+  purpose, and keeps a snapshot, so a scrobble that leaves the archive shows as missing.
+- **A scrobble belongs to one play.** The partial unique index and `takenElsewhere` both
+  guard it; dropping either lets two plays count the same track.
+- **Only «inside» suggestions go in «Legg til alle».** "Like ved", another version and a
+  taken scrobble are a person's call: a stream looks exactly like the next track.
 
 ## Convergence watcher
 
