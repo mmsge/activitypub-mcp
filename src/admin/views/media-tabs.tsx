@@ -9,6 +9,7 @@ import type { TheatreVisit } from '../../mcp/tools/theatre.js'
 import type { QueryParams } from './ui.js'
 import type { getVinylPlays, getVinylCandidates } from '../../mcp/tools/vinyl-plays.js'
 import { toOsloWallTime } from '../../lib/oslo-time.js'
+import { WIDEN_STEPS, type PlayDetail } from '../../lib/vinyl-play-store.js'
 
 // The media tabs of Lesing, Sjåing and Musikk. Same queries and the same POST
 // endpoints as the old /admin/media page; rows instead of tables (ADR 0073).
@@ -328,6 +329,8 @@ const CandidateMark: FC<{ c: VinylCandidate; finder: VinylFinder }> = ({ c, find
       <input type="hidden" name="ended_at" value={c.ended_at} />
       <input type="hidden" name="source" value="scrobble_match" />
       {c.tekaren_record_copy_id != null && <input type="hidden" name="tekaren_record_copy_id" value={String(c.tekaren_record_copy_id)} />}
+      {c.tekaren_record_copy_id != null && <input type="hidden" name="open_play" value="1" />}
+      {c.tekaren_record_copy_id != null && c.kind !== 'search' && <input type="hidden" name="auto_attach" value="1" />}
       <input type="hidden" name="return_from" value={finder.fromDay} />
       <input type="hidden" name="return_to" value={finder.toDay} />
       {finder.qValue && <input type="hidden" name="return_q" value={finder.qValue} />}
@@ -361,7 +364,7 @@ function candidateSub(c: VinylCandidate): string {
 export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date; finder: VinylFinder }> = ({ ctx, plays, now, finder }) => (
   <CategoryPage {...ctx}
     lead={`${nf(plays.length)} ${plays.length === 1 ? 'avspeling' : 'avspelingar'} på platespelaren`}
-    help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er scrobblar av albumet medan plata gjekk. «Finn moglege avspelingar» listar kvart album spela spor etter spor i tidsrommet (minst fem spor, opp til 25 minutt mellom to spor så ei sidevending passar, og ny avspeling når første spor kjem att). Han listar òg spor frå plater du eig i Tekaren, så ein singel med eitt eller to spor kjem med, og plata sin Tekaren-id blir sett når du merkjer (ADR 0081). Skriv i søkefeltet for å finne alt anna på artist eller spor. Det er berre forslag: Last.fm veit ikkje om det var plata, så du merkjer sjølv.</>}
+    help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er spor spela medan plata gjekk: albumet sine scrobblar, pluss dei du har lagt til, minus dei du har teke ut. Trykk på ei avspeling for å sjå scrobblane, sporlista frå Tekaren og forslag til spor Last.fm la under eit anna album eller inkje album (ADR 0082). «Finn moglege avspelingar» listar kvart album spela spor etter spor i tidsrommet (minst fem spor, opp til 25 minutt mellom to spor så ei sidevending passar, og ny avspeling når første spor kjem att). Han listar òg spor frå plater du eig i Tekaren, så ein singel med eitt eller to spor kjem med, og plata sin Tekaren-id blir sett når du merkjer (ADR 0081). Skriv i søkefeltet for å finne alt anna på artist eller spor. Det er berre forslag: Last.fm veit ikkje om det var plata, så du merkjer sjølv.</>}
   >
     <Section title="Finn moglege avspelingar" id="vinyl-find">
       <form method="get" action={ctx.cat.href} class="vinyl-form vinyl-find-form">
@@ -406,7 +409,7 @@ export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date; finder:
         const badges: BadgeDef[] = [VINYL_SOURCE[p.source] ?? [p.source, 'grey']]
         if (p.side) badges.push([`Side ${p.side}`, 'accent'])
         return (
-          <Row title={p.album}
+          <Row title={<a href={`${ctx.cat.href}?tab=vinyl&play=${p.id}`}>{p.album}</a>} titleText={p.album}
             sub={join(p.artist, vinylWhen(p), p.tekaren_record_copy_id != null ? `Tekaren #${p.tekaren_record_copy_id}` : null, p.note)}
             badges={badges} metric={nf(p.scrobble_count ?? 0)}
             action={
@@ -420,6 +423,149 @@ export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date; finder:
     </Section>
   </CategoryPage>
 )
+
+// --- One vinyl play (ADR 0082) ----------------------------------------------------
+
+const NN_SECONDS = new Intl.DateTimeFormat('nn-NO', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Oslo' })
+const atTime = (iso: string) => NN_SECONDS.format(new Date(iso))
+const albumTag = (a: string | null) => a ? `album ${a}` : 'utan album'
+
+const PlayForm: FC<{ action: string; playId: string; ids: string[]; label: string; danger?: boolean; d: PlayDetail; title?: string }> = ({ action, playId, ids, label, danger, d, title }) => (
+  <form method="post" action={action} class="vinyl-del">
+    <input type="hidden" name="play_id" value={playId} />
+    {ids.map((id) => <input type="hidden" name="scrobble_id" value={id} />)}
+    <input type="hidden" name="return_widen" value={String(d.attach.widen)} />
+    {d.attach.q && <input type="hidden" name="return_pq" value={d.attach.q} />}
+    <button type="submit" class={danger ? 'r-act r-act-danger' : 'r-act'} title={title}>{label}</button>
+  </form>
+)
+
+const TRACKLIST_SOURCE: Record<string, string> = {
+  representative: 'Sporlista er frå utgivinga generelt, ikkje frå denne pressinga, og kan skilje seg frå plata. Eit bonusspor kan du leggje til for hand.',
+}
+
+export const VinylPlayView: FC<{ ctx: TabCtx; d: PlayDetail }> = ({ ctx, d }) => {
+  const p = d.play
+  const id = p.id
+  const back = `${ctx.cat.href}?tab=vinyl`
+  const acceptAll = d.suggestions.filter((s) => s.in_accept_all).map((s) => s.scrobble_id)
+  const playHref = (extra: Record<string, string>) => `${ctx.cat.href}?${new URLSearchParams({ tab: 'vinyl', play: id, ...extra })}`
+  return (
+    <CategoryPage {...ctx}
+      lead={`${p.albumName} · ${p.artistName}`}
+      help={<>Scrobblane som utgjer avspelinga. Albumet sine scrobblar medan plata gjekk er med av seg sjølv. Spor Last.fm la under eit anna album eller inkje album kan du leggje til, og ein straum av same albumet kan du ta ut. Scrobblane blir aldri endra: arkivet hugsar berre kva som høyrer til avspelinga (ADR 0082). Ein scrobble kan høyre til éi avspeling. Tidene er norsk tid.</>}
+    >
+      <div class="vinyl-none"><a href={back}>‹ Alle avspelingar</a> · {vinylWhen({ started_at: p.startedAt.toISOString(), ended_at: p.endedAt ? p.endedAt.toISOString() : null })}{p.side ? ` · side ${p.side}` : ''} · {nf(d.scrobble_count)} spor spela</div>
+
+      <Section title="Plata" id="vinyl-record">
+        {d.record ? (
+          <>
+            <Row title={d.record.title}
+              sub={join(d.record.artist, RECORD_FORMAT[d.record.format] ?? d.record.format, `Tekaren #${d.record.record_copy_id}`,
+                d.tracklist ? d.tracklist.label : null)}
+              badges={d.tracklist && d.tracklist.missing.length === 0 ? [['Heil', 'green', 'Alle spora på plata er høyrde']] : []} />
+            {d.record.tracklist_source && TRACKLIST_SOURCE[d.record.tracklist_source] && (
+              <div class="vinyl-none">{TRACKLIST_SOURCE[d.record.tracklist_source]}</div>
+            )}
+            {d.tracklist && p.side && !d.tracklist.by_side && (
+              <div class="vinyl-none">Sporlista har ikkje sidebokstavar, så heile plata blir rekna.</div>
+            )}
+            {d.tracklist?.tracks.map((t) => (
+              <Row title={`${t.number ?? t.position}. ${t.title}`}
+                badges={[t.times === 0 ? ['Ikkje høyrd', 'grey'] : t.times === 1 ? ['Høyrd', 'green'] : [`Høyrd ${t.times} gonger`, 'green']]} />
+            ))}
+          </>
+        ) : (
+          <>
+            <div class="vinyl-none">{p.tekarenRecordCopyId != null
+              ? `Tekaren #${p.tekarenRecordCopyId}, men plata er ikkje å finne på hylla i Tekaren no.`
+              : 'Avspelinga er ikkje knytt til ei plate i Tekaren. Vel plata, så får du sporlista og forslag.'}</div>
+            {d.copy_choices.map((r) => (
+              <Row title={r.title} sub={join(r.artist, RECORD_FORMAT[r.format] ?? r.format, `Tekaren #${r.record_copy_id}`, r.tracks.length ? `${nf(r.tracks.length)} spor` : 'inga sporliste')}
+                action={
+                  <form method="post" action="/admin/vinyl/copy" class="vinyl-del">
+                    <input type="hidden" name="play_id" value={id} />
+                    <input type="hidden" name="copy_id" value={String(r.record_copy_id)} />
+                    <button type="submit" class="r-act">Vel plata</button>
+                  </form>
+                } />
+            ))}
+          </>
+        )}
+        <form method="post" action="/admin/vinyl/copy" class="vinyl-form">
+          <input type="hidden" name="play_id" value={id} />
+          <Field label="Tekaren-id"><input name="copy_id" inputmode="numeric" value={p.tekarenRecordCopyId != null ? String(p.tekarenRecordCopyId) : ''} /></Field>
+          <div class="vinyl-actions"><button type="submit" class="btn-ghost">Lagre Tekaren-id</button></div>
+        </form>
+      </Section>
+
+      <Section title="Forslag" id="vinyl-suggest">
+        {d.no_suggestions && <div class="vinyl-none">{d.no_suggestions}</div>}
+        {!d.no_suggestions && d.suggestions.length === 0 && (
+          <div class="vinyl-none">Ingen fleire spor frå plata i nærleiken. Treng du ein som ligg lenger unna, finn han under «Legg til for hand».</div>
+        )}
+        {acceptAll.length > 1 && (
+          <div class="vinyl-none"><PlayForm action="/admin/vinyl/attach" playId={id} ids={acceptAll} d={d} label={`Legg til alle (${acceptAll.length})`} /></div>
+        )}
+        {d.suggestions.map((s) => {
+          const badges: BadgeDef[] = [s.where === 'inside' ? ['I avspelinga', 'blue', 'Mellom spora i avspelinga'] : ['Like ved', 'yellow', 'Utanfor avspelinga. Kan vere ein straum, så du avgjer sjølv']]
+          if (s.version) badges.push(['Annan versjon', 'yellow', 'Ein annan innspeling av songen. Du avgjer sjølv'])
+          if (s.taken_by) badges.push([`I ${s.taken_by.album}`, 'red', 'Høyrer alt til ei anna avspeling'])
+          return (
+            <Row title={s.track} sub={join(s.artist, atTime(s.played_at), s.reason)} badges={badges}
+              action={s.taken_by ? null : <PlayForm action="/admin/vinyl/attach" playId={id} ids={[s.scrobble_id]} d={d} label="Legg til" />} />
+          )
+        })}
+      </Section>
+
+      <Section title="Scrobblar i avspelinga" id="vinyl-members" isEmpty={d.members.length === 0 && d.excluded.length === 0}
+        empty="Ingen scrobblar i avspelinga enno.">
+        {d.members.map((m) => {
+          const badges: BadgeDef[] = [m.how === 'attached' ? ['Lagd til', 'accent', 'Lagd til for hand'] : ['Albumet', 'grey', 'Med fordi albumet er det same']]
+          if (m.missing) badges.push(['Ikkje i arkivet', 'red', 'Scrobblen er ikkje i arkivet lenger, til dømes etter ei endring på Last.fm'])
+          return (
+            <Row title={m.track} sub={join(m.artist, atTime(m.played_at), albumTag(m.album))} badges={badges}
+              action={<PlayForm action="/admin/vinyl/detach" playId={id} ids={[m.scrobble_id]} d={d} danger label={m.how === 'attached' ? 'Fjern' : 'Ta ut'} />} />
+          )
+        })}
+        {d.excluded.map((m) => (
+          <Row title={m.track} sub={join(m.artist, atTime(m.played_at), albumTag(m.album))}
+            badges={[['Teken ut', 'red', 'Albumet er det same, men du har teke han ut']]}
+            action={<form method="post" action="/admin/vinyl/include" class="vinyl-del">
+              <input type="hidden" name="play_id" value={id} />
+              <input type="hidden" name="scrobble_id" value={m.scrobble_id} />
+              <button type="submit" class="r-act">Ta med att</button>
+            </form>} />
+        ))}
+      </Section>
+
+      <Section title="Legg til for hand" id="vinyl-attach">
+        <form method="get" action={ctx.cat.href} class="vinyl-form">
+          <input type="hidden" name="tab" value="vinyl" />
+          <input type="hidden" name="play" value={id} />
+          <Field label="Tidsrom">
+            <Select name="widen" value={String(d.attach.widen)} options={WIDEN_STEPS.map((m): [string, string] => [String(m), m < 60 ? `${m} minutt kvar veg` : `${m / 60} ${m === 60 ? 'time' : 'timar'} kvar veg`])} />
+          </Field>
+          <Field label="Søk (valfritt, eit døgn kvar veg)"><input type="search" name="pq" value={d.attach.q} placeholder="Spor eller artist" autocapitalize="off" spellcheck={false} /></Field>
+          <div class="vinyl-actions"><button type="submit" class="btn-ghost">Vis</button></div>
+        </form>
+        {d.attach.rows.length === 0 && <div class="vinyl-none">{d.attach.q ? `Ingen scrobblar med «${d.attach.q}».` : 'Ingen scrobblar i dette tidsrommet.'}</div>}
+        {d.attach.rows.map((r) => {
+          const badges: BadgeDef[] = []
+          if (r.status === 'member') badges.push(['Med', 'green'])
+          if (r.taken_by) badges.push([`I ${r.taken_by.album}`, 'red', 'Høyrer alt til ei anna avspeling'])
+          return (
+            <Row title={r.track} sub={join(r.artist, `${nnDate(new Date(r.played_at))} ${atTime(r.played_at)}`, albumTag(r.album))} badges={badges}
+              action={r.status === 'free' ? <PlayForm action="/admin/vinyl/attach" playId={id} ids={[r.scrobble_id]} d={d} label="Legg til" /> : null} />
+          )
+        })}
+        {d.attach.widen < WIDEN_STEPS[WIDEN_STEPS.length - 1] && !d.attach.q && (
+          <div class="vinyl-none"><a href={playHref({ widen: String(WIDEN_STEPS[WIDEN_STEPS.indexOf(d.attach.widen as typeof WIDEN_STEPS[number]) + 1] ?? 720) })}>Vid ut tidsrommet</a></div>
+        )}
+      </Section>
+    </CategoryPage>
+  )
+}
 
 // --- YouTube -----------------------------------------------------------------------
 

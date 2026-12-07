@@ -1,6 +1,6 @@
 import {
   pgTable, text, uuid, timestamp, boolean, jsonb,
-  bigserial, bigint, numeric, date, integer, doublePrecision, index, uniqueIndex, check,
+  bigserial, bigint, numeric, date, integer, doublePrecision, index, uniqueIndex, check, primaryKey,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 
@@ -741,6 +741,28 @@ export const vinylPlays = pgTable('vinyl_plays', {
   uniqueIndex('vinyl_plays_dedupe_idx').on(t.artistName, t.albumName, t.startedAt),
   check('vinyl_plays_source_check', sql`${t.source} IN ('scrobble_match', 'nfc', 'manual')`),
   check('vinyl_plays_ended_after_started', sql`${t.endedAt} IS NULL OR ${t.endedAt} >= ${t.startedAt}`),
+])
+
+// Which scrobbles make up a vinyl play beyond its album rule (ADR 0082). 'attached': a
+// scrobble Last.fm filed under another album, or none, that was part of the play.
+// 'excluded': one the album rule pulled in that was not, like a stream inside the window.
+// The scrobbles table is never edited. No foreign key to it: a scrobble can leave the
+// archive, and the snapshot columns let the play say so instead of failing.
+export const vinylPlayScrobbles = pgTable('vinyl_play_scrobbles', {
+  playId: uuid('play_id').notNull().references(() => vinylPlays.id, { onDelete: 'cascade' }),
+  scrobbleId: uuid('scrobble_id').notNull(),
+  kind: text('kind').notNull(),
+  playedAt: timestamp('played_at', { withTimezone: true }).notNull(),
+  trackName: text('track_name').notNull(),
+  artistName: text('artist_name').notNull(),
+  albumName: text('album_name'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.playId, t.scrobbleId] }),
+  // A scrobble is attached to one play at most.
+  uniqueIndex('vinyl_play_scrobbles_attached_once_idx').on(t.scrobbleId).where(sql`${t.kind} = 'attached'`),
+  index('vinyl_play_scrobbles_scrobble_idx').on(t.scrobbleId),
+  check('vinyl_play_scrobbles_kind_check', sql`${t.kind} IN ('attached', 'excluded')`),
 ])
 
 // Watcher state for a head-to-head scrobble race (see src/lib/scrobble-race.ts).

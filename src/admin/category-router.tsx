@@ -16,6 +16,7 @@ import { runningJobs } from './media-router.js'
 import { getTheatre, getTheatreSchema } from '../mcp/tools/theatre.js'
 import { getVinylPlays, getVinylPlaysSchema, getVinylCandidates, getVinylCandidatesSchema } from '../mcp/tools/vinyl-plays.js'
 import { finderWindow } from './vinyl-admin.js'
+import { getPlayDetail } from '../lib/vinyl-play-store.js'
 import { getPostBreakouts } from '../mcp/tools/post-breakouts.js'
 import { getThreadLeaderboard } from '../mcp/tools/thread-leaderboard.js'
 import { loadWalkFailures } from '../lib/thread-store.js'
@@ -25,7 +26,7 @@ import { streamEnabled } from '../stream/host.js'
 import { parseSources } from '../stream/sources.js'
 import { endpoints } from '../rest/table.js'
 import {
-  BooksView, WatchedView, CatalogueView, GigsView, TheatreView, ScrobblesView, VinylView, YoutubeView, type TabCtx,
+  BooksView, WatchedView, CatalogueView, GigsView, TheatreView, ScrobblesView, VinylView, VinylPlayView, YoutubeView, type TabCtx,
 } from './views/media-tabs.js'
 import { CategoryPage } from './views/kit.js'
 import {
@@ -158,6 +159,12 @@ const LOADERS: Record<string, Loader> = {
   // The same query get_vinyl_plays answers with (ADR 0079). Every play fits on one page
   // for years; 200 is the tool's own ceiling.
   'musikk/vinyl': async (c, ctx) => {
+    // One play open (ADR 0082): its scrobbles, the record's tracklist and suggestions.
+    const playId = opt(c, 'play')
+    if (playId && /^[0-9a-f-]{36}$/i.test(playId)) {
+      const detail = await getPlayDetail(playId, { widen: Number(opt(c, 'widen')) || undefined, q: opt(c, 'pq') })
+      if (detail) return c.html(<VinylPlayView ctx={ctx} d={detail} />)
+    }
     const now = new Date()
     const win = finderWindow(opt(c, 'from'), opt(c, 'to'), now)
     // A free search for what no rule catches (ADR 0081); one character would match everything.

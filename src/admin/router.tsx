@@ -61,6 +61,7 @@ import { followFromAdmin, retryFollowFromAdmin, unfollowFromAdmin, type FollowOu
 import { logger } from '../lib/logger.js'
 import { vinylFormToInput, finderReturn } from './vinyl-admin.js'
 import { logVinylPlay, deleteVinylPlay, deleteVinylPlaySchema } from '../mcp/tools/vinyl-plays.js'
+import { acceptSuggestionsInside, attachScrobbles, detachScrobble, includeScrobble, setPlayCopy } from '../lib/vinyl-play-store.js'
 
 const app = new Hono()
 
@@ -222,8 +223,66 @@ app.post('/vinyl/log', bodyLimit({ maxSize: 8 * 1024 }), async (c) => {
   const form = vinylFormToInput(body)
   if (!form.ok) return vinylBack(c, 'error', form.message, keep)
   const { logged } = await logVinylPlay(form.input)
+  // From the finder, with a copy id: take the suggestions inside the run's own span at once
+  // and open the new play, so the rest show as suggestions there (ADR 0082).
+  if (body['open_play'] === '1') {
+    let added = 0
+    if (logged.tekaren_record_copy_id != null && body['auto_attach'] === '1') {
+      added = await acceptSuggestionsInside(logged.id, new Date(form.input.started_at),
+        new Date(form.input.ended_at ?? form.input.started_at))
+    }
+    const extra = added ? ` La til ${added} ${added === 1 ? 'scrobble' : 'scrobblar'} frå plata.` : ''
+    return vinylBack(c, 'notice', `Logga ${logged.album} av ${logged.artist}.${extra}`, { play: logged.id })
+  }
   return vinylBack(c, 'notice', `Logga ${logged.album} av ${logged.artist}.`, keep)
 })
+
+// Which scrobbles make up a play (ADR 0082). Every change goes back to the open play.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const playBack = (c: Context, playId: string, r: { ok: boolean; message: string }, body: Record<string, unknown> = {}) => {
+  const keep: Record<string, string> = { play: playId }
+  const widen = typeof body['return_widen'] === 'string' ? body['return_widen'] : ''
+  const pq = typeof body['return_pq'] === 'string' ? body['return_pq'].trim().slice(0, 100) : ''
+  if (/^\d{1,4}$/.test(widen)) keep['widen'] = widen
+  if (pq) keep['pq'] = pq
+  return vinylBack(c, r.ok ? 'notice' : 'error', r.message, keep)
+}
+const idsOf = (v: unknown): string[] =>
+  (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === 'string' && UUID_RE.test(x))
+
+async function playChange(c: Context, run: (playId: string, body: Record<string, unknown>) => Promise<{ ok: boolean; message: string }>) {
+  const body = await c.req.parseBody({ all: true }) as Record<string, unknown>
+  const playId = typeof body['play_id'] === 'string' ? body['play_id'] : ''
+  if (!UUID_RE.test(playId)) return vinylBack(c, 'error', 'Mangla avspelinga')
+  try {
+    return playBack(c, playId, await run(playId, body), body)
+  } catch (e) {
+    logger.error(e, 'vinyl play change failed')
+    return playBack(c, playId, { ok: false, message: 'Lagringa feila. Ingenting er endra.' }, body)
+  }
+}
+
+app.post('/vinyl/attach', bodyLimit({ maxSize: 32 * 1024 }), (c) => playChange(c, (playId, body) => {
+  const ids = idsOf(body['scrobble_id'])
+  return ids.length ? attachScrobbles(playId, ids) : Promise.resolve({ ok: false, message: 'Ingen scrobblar valde' })
+}))
+
+app.post('/vinyl/detach', bodyLimit({ maxSize: 4 * 1024 }), (c) => playChange(c, (playId, body) => {
+  const [id] = idsOf(body['scrobble_id'])
+  return id ? detachScrobble(playId, id) : Promise.resolve({ ok: false, message: 'Mangla scrobblen' })
+}))
+
+app.post('/vinyl/include', bodyLimit({ maxSize: 4 * 1024 }), (c) => playChange(c, (playId, body) => {
+  const [id] = idsOf(body['scrobble_id'])
+  return id ? includeScrobble(playId, id) : Promise.resolve({ ok: false, message: 'Mangla scrobblen' })
+}))
+
+app.post('/vinyl/copy', bodyLimit({ maxSize: 4 * 1024 }), (c) => playChange(c, (playId, body) => {
+  const raw = typeof body['copy_id'] === 'string' ? body['copy_id'].trim() : ''
+  if (raw === '') return setPlayCopy(playId, null)
+  const n = Number(raw)
+  return Number.isInteger(n) && n > 0 ? setPlayCopy(playId, n) : Promise.resolve({ ok: false, message: 'Tekaren-id må vere eit heiltal' })
+}))
 
 app.post('/vinyl/delete', bodyLimit({ maxSize: 4 * 1024 }), async (c) => {
   const body = await c.req.parseBody()

@@ -1107,7 +1107,10 @@ paths:
         from, so this is the archive's own record, kept beside the scrobbles and never
         editing them. One row per play, newest first. `finale_url` is the
         `finale://album` link for the record; `scrobble_count` counts that album's
-        scrobbles inside the play's window (two hours when `ended_at` is null).
+        scrobbles inside the play's window (two hours when `ended_at` is null), plus
+        scrobbles attached to the play whatever their album tag, minus ones excluded
+        from it, with a double scrobble within a minute counted once (ADR 0082).
+        `include_scrobbles=true` adds each play's scrobbles; off by default.
       operationId: getVinylPlaysGet
       parameters:
         - { name: artist, in: query, schema: { type: string } }
@@ -1128,6 +1131,11 @@ paths:
             name: limit,
             in: query,
             schema: { type: integer, minimum: 1, maximum: 200, default: 50 },
+          }
+        - {
+            name: include_scrobbles,
+            in: query,
+            schema: { type: boolean, default: false },
           }
       responses:
         "200":
@@ -1156,6 +1164,7 @@ paths:
                 source: { type: string, enum: [scrobble_match, nfc, manual] }
                 sort_order: { type: string, enum: [asc, desc], default: desc }
                 limit: { type: integer, minimum: 1, maximum: 200, default: 50 }
+                include_scrobbles: { type: boolean, default: false }
       responses:
         "200":
           description: Vinyl plays.
@@ -6316,6 +6325,18 @@ components:
         note: { type: [string, "null"] }
         finale_url: { type: string }
         scrobble_count: { type: integer }
+        scrobbles:
+          description: Only with `include_scrobbles`. The play's scrobbles in play order.
+          type: array
+          items:
+            type: object
+            properties:
+              track: { type: string }
+              artist: { type: string }
+              album: { type: [string, "null"] }
+              played_at: { type: string, format: date-time }
+              attached: { type: boolean }
+              missing: { type: boolean }
 
     VinylPlaysResponse:
       type: object
