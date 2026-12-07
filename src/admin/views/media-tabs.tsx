@@ -364,7 +364,7 @@ function candidateSub(c: VinylCandidate): string {
 export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date; finder: VinylFinder }> = ({ ctx, plays, now, finder }) => (
   <CategoryPage {...ctx}
     lead={`${nf(plays.length)} ${plays.length === 1 ? 'avspeling' : 'avspelingar'} på platespelaren`}
-    help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er spor spela medan plata gjekk: albumet sine scrobblar, pluss dei du har lagt til, minus dei du har teke ut. Trykk på ei avspeling for å sjå scrobblane, sporlista frå Tekaren og forslag til spor Last.fm la under eit anna album eller inkje album (ADR 0082). «Finn moglege avspelingar» listar kvart album spela spor etter spor i tidsrommet (minst fem spor, opp til 25 minutt mellom to spor så ei sidevending passar, og ny avspeling når første spor kjem att). Han listar òg spor frå plater du eig i Tekaren, så ein singel med eitt eller to spor kjem med, og plata sin Tekaren-id blir sett når du merkjer (ADR 0081). Skriv i søkefeltet for å finne alt anna på artist eller spor. Det er berre forslag: Last.fm veit ikkje om det var plata, så du merkjer sjølv.</>}
+    help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er spor spela medan plata gjekk: albumet sine scrobblar, pluss dei du har lagt til, minus dei du har teke ut. Trykk «Opne» på ei avspeling for å sjå scrobblane, sporlista frå Tekaren og forslag til spor Last.fm la under eit anna album eller inkje album (ADR 0082). «Finn moglege avspelingar» listar kvart album spela spor etter spor i tidsrommet (minst fem spor, opp til 25 minutt mellom to spor så ei sidevending passar, og ny avspeling når første spor kjem att). Han listar òg spor frå plater du eig i Tekaren, så ein singel med eitt eller to spor kjem med, og plata sin Tekaren-id blir sett når du merkjer (ADR 0081). Skriv i søkefeltet for å finne alt anna på artist eller spor. Det er berre forslag: Last.fm veit ikkje om det var plata, så du merkjer sjølv.</>}
   >
     <Section title="Finn moglege avspelingar" id="vinyl-find">
       <form method="get" action={ctx.cat.href} class="vinyl-form vinyl-find-form">
@@ -412,12 +412,13 @@ export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date; finder:
           <Row title={<a href={`${ctx.cat.href}?tab=vinyl&play=${p.id}`}>{p.album}</a>} titleText={p.album}
             sub={join(p.artist, vinylWhen(p), p.tekaren_record_copy_id != null ? `Tekaren #${p.tekaren_record_copy_id}` : null, p.note)}
             badges={badges} metric={nf(p.scrobble_count ?? 0)}
-            action={
+            action={<>
+              <a href={`${ctx.cat.href}?tab=vinyl&play=${p.id}`} class="r-act vinyl-open">Opne</a>
               <form method="post" action="/admin/vinyl/delete" onsubmit={vinylDeleteConfirm(p)} class="vinyl-del">
                 <input type="hidden" name="id" value={p.id} />
                 <button type="submit" class="r-act r-act-danger">Slett</button>
               </form>
-            } />
+            </>} />
         )
       })}
     </Section>
