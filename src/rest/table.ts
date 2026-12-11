@@ -39,6 +39,7 @@ import {
 } from '../mcp/tools/railway-lines.js'
 import { publicOnly } from '../mcp/tools/scope.js'
 import { getVinylPlaysSchema, getVinylPlays } from '../mcp/tools/vinyl-plays.js'
+import { getVinylShelfSchema, getVinylShelf } from '../mcp/tools/vinyl-shelf.js'
 import { getGardenPagesSchema, getGardenPages } from '../mcp/tools/garden-pages.js'
 import { getGardenPageSchema, getGardenPage } from '../mcp/tools/garden-page.js'
 import { getBookDetailsSchema, getBookDetails } from '../mcp/tools/book-details.js'
@@ -230,6 +231,16 @@ export const endpoints: RestEndpoint[] = [
     handler: getVinylPlays,
     numbers: ['limit'],
     booleans: ['include_scrobbles'],
+    arrays: [],
+  },
+  {
+    path: '/vinyl-shelf',
+    name: 'get_vinyl_shelf',
+    description: "The records Markus owns in Tekaren, each with its turntable plays (ADR 0084): record_copy_id, title, artist, album_title, year, cover_url (public Cover Art Archive front), format, status, signed, track_count, tracklist_source, plays, plays_matched_by_name, first_played_at, last_played_at; totals; unmatched_plays (logged plays matching no owned record); tekaren_error (why the shelf could not be read, then records is empty). include_tracks=true adds tracklists. Nothing private from Tekaren: no price, notes, provenance or loans.",
+    schema: getVinylShelfSchema,
+    handler: (input: any) => getVinylShelf(input),
+    numbers: [],
+    booleans: ['include_tracks'],
     arrays: [],
   },
   {

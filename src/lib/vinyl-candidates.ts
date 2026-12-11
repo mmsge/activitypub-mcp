@@ -107,6 +107,13 @@ export interface OwnedRecord {
   artist: string | null
   album_title: string | null
   format: string
+  /** on_shelf or lent_out. Absent on an older Tekaren. */
+  status?: string
+  /** The album's year and public Cover Art Archive front (Tekaren ADR 0072). Absent on an older Tekaren. */
+  year?: number | null
+  cover_url?: string | null
+  /** Signed: true, false, or null when not recorded. Absent on an older Tekaren. */
+  signed?: boolean | null
   /** How far to trust the tracks (Tekaren ADR 0071): 'release', 'representative' (a stand-in
    * from the release group), 'manual', or null with none. Absent on an older Tekaren. */
   tracklist_source?: string | null
@@ -148,6 +155,25 @@ export function artistMatches(scrobbleArtist: string, recordArtist: string | nul
   return a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `)
 }
 
+/**
+ * A compilation credit: "Various Artists" and its spellings. A soundtrack filed that way in
+ * Tekaren is scrobbled under each track's own artist ("Justin Hurwitz"), so the artist can
+ * never match it (ADR 0084).
+ */
+const COMPILATION_CREDITS = new Set(['various artists', 'various', 'va', 'v a', 'diverse artister', 'diverse', 'blandede artister'])
+export function isCompilationCredit(artist: string | null | undefined): boolean {
+  return COMPILATION_CREDITS.has(matchKey(artist))
+}
+
+/**
+ * Whether a scrobble's artist can be on an owned record: artistMatches, or any artist when
+ * the record is a compilation. Callers that match on a track alone must also check the album
+ * for a compilation, since any artist's song of that title would otherwise match.
+ */
+export function recordArtistMatches(scrobbleArtist: string, recordArtist: string | null): boolean {
+  return isCompilationCredit(recordArtist) || artistMatches(scrobbleArtist, recordArtist)
+}
+
 function recordNames(r: OwnedRecord): string[] {
   return [matchKey(r.title), matchKey(r.album_title)].filter(Boolean)
 }
@@ -162,7 +188,9 @@ export function recordFor(s: CandidateScrobble, records: OwnedRecord[], playing:
   const track = matchKey(s.track)
   const album = matchKey(s.album)
   const hits = records.filter((r) => {
-    if (!artistMatches(s.artist, r.artist)) return false
+    if (!recordArtistMatches(s.artist, r.artist)) return false
+    // A compilation matches any artist, so a song of the same title is not enough.
+    if (isCompilationCredit(r.artist) && !(album && recordNames(r).includes(album))) return false
     if (r.tracks.length) return r.tracks.some((t) => matchKey(t.title) === track)
     return Boolean(album) && recordNames(r).includes(album)
   })
@@ -222,10 +250,10 @@ export function findOwnedRuns(scrobbles: CandidateScrobble[], records: OwnedReco
   return runs
 }
 
-/** The owned record an album run is a play of, if any: same artist, and the album is its title. */
+/** The owned record an album run is a play of, if any: same artist (any, for a compilation), and the album is its title. */
 export function recordForAlbumRun(run: AlbumRun, records: OwnedRecord[]): OwnedRecord | null {
   const album = matchKey(run.album)
-  return records.find((r) => artistMatches(run.artist, r.artist) && recordNames(r).includes(album)) ?? null
+  return records.find((r) => recordArtistMatches(run.artist, r.artist) && recordNames(r).includes(album)) ?? null
 }
 
 /**

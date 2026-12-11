@@ -8,7 +8,7 @@
 //
 // Everything here is pure, so the rules can be tested without a database.
 
-import { artistMatches, matchKey, DOUBLE_SCROBBLE_MS } from './vinyl-candidates.js'
+import { matchKey, recordArtistMatches, DOUBLE_SCROBBLE_MS } from './vinyl-candidates.js'
 
 /** A play with no `ended_at` takes its album's scrobbles for two hours, longer than any LP. */
 export const OPEN_PLAY_MS = 2 * 60 * 60_000
@@ -278,7 +278,7 @@ export function suggestScrobbles(input: SuggestInput): Suggestion[] {
 
   const hits = [...input.nearby]
     .filter((s) => !memberIds.has(s.id))
-    .filter((s) => !recordArtist || artistMatches(s.artist, recordArtist))
+    .filter((s) => !recordArtist || recordArtistMatches(s.artist, recordArtist))
     .map((s) => ({ s, hit: trackFor(s.track, sideList) }))
     .filter((x): x is { s: PlayScrobble; hit: NonNullable<ReturnType<typeof trackFor>> } => x.hit !== null)
     .sort((a, b) => a.s.playedAt.getTime() - b.s.playedAt.getTime())
