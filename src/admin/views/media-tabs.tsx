@@ -9,6 +9,7 @@ import type { TheatreVisit } from '../../mcp/tools/theatre.js'
 import type { QueryParams } from './ui.js'
 import type { getVinylPlays, getVinylCandidates } from '../../mcp/tools/vinyl-plays.js'
 import { toOsloWallTime } from '../../lib/oslo-time.js'
+import { pickedValue } from '../vinyl-admin.js'
 import { WIDEN_STEPS, type PlayDetail } from '../../lib/vinyl-play-store.js'
 
 // The media tabs of Lesing, Sjåing and Musikk. Same queries and the same POST
@@ -338,6 +339,17 @@ const CandidateMark: FC<{ c: VinylCandidate; finder: VinylFinder }> = ({ c, find
     </form>
   )
 
+/** A tick box for «Slå saman til éi avspeling». It sits in the row and belongs to the merge form below the list. */
+const CandidatePick: FC<{ c: VinylCandidate }> = ({ c }) => (
+  <label class="vinyl-pick" title="Ta med i samanslåinga">
+    <input type="checkbox" name="run" form="vinyl-merge" aria-label={`Slå saman: ${c.album}, ${vinylWhen(c)}`}
+      value={pickedValue({
+        artist: c.artist, album: c.album, started_at: c.started_at, ended_at: c.ended_at,
+        copy: c.tekaren_record_copy_id, play: c.logged_play_id,
+      })} />
+  </label>
+)
+
 const RECORD_FORMAT: Record<string, string> = { lp: 'LP', ten_inch: '10"', single: 'Singel' }
 
 const CANDIDATE_KIND: Record<string, BadgeDef> = {
@@ -364,7 +376,7 @@ function candidateSub(c: VinylCandidate): string {
 export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date; finder: VinylFinder }> = ({ ctx, plays, now, finder }) => (
   <CategoryPage {...ctx}
     lead={`${nf(plays.length)} ${plays.length === 1 ? 'avspeling' : 'avspelingar'} på platespelaren`}
-    help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er spor spela medan plata gjekk: albumet sine scrobblar, pluss dei du har lagt til, minus dei du har teke ut. Trykk «Opne» på ei avspeling for å sjå scrobblane, sporlista frå Tekaren og forslag til spor Last.fm la under eit anna album eller inkje album (ADR 0082). «Finn moglege avspelingar» listar kvart album spela spor etter spor i tidsrommet (minst fem spor, opp til 25 minutt mellom to spor så ei sidevending passar, og ny avspeling når eitt av dei tre første spora kjem att, så ein reprise lenger ute på plata høyrer til same avspeling). Han listar òg spor frå plater du eig i Tekaren, så ein singel med eitt eller to spor kjem med, og plata sin Tekaren-id blir sett når du merkjer (ADR 0081). Skriv i søkefeltet for å finne alt anna på artist eller spor. Det er berre forslag: Last.fm veit ikkje om det var plata, så du merkjer sjølv.</>}
+    help={<>Kva som er spela på vinyl. Last.fm veit ikkje kvar ein scrobble kom frå, så dette er arkivet si eiga liste, ved sida av scrobblane og utan å endre dei (ADR 0079). Skriv artist og album slik Last.fm stavar dei, for det er dei same verdiane Finale-lenkja tek. Tidene er norsk tid. Same artist, album og starttid ein gong til rettar avspelinga i staden for å leggje til ei ny. Talet til høgre er spor spela medan plata gjekk: albumet sine scrobblar, pluss dei du har lagt til, minus dei du har teke ut. Trykk «Opne» på ei avspeling for å sjå scrobblane, sporlista frå Tekaren og forslag til spor Last.fm la under eit anna album eller inkje album (ADR 0082). «Finn moglege avspelingar» listar kvart album spela spor etter spor i tidsrommet (minst fem spor, opp til 25 minutt mellom to spor så ei sidevending passar, og ny avspeling når eitt av dei tre første spora kjem att, så ein reprise lenger ute på plata høyrer til same avspeling). Han listar òg spor frå plater du eig i Tekaren, så ein singel med eitt eller to spor kjem med, og plata sin Tekaren-id blir sett når du merkjer (ADR 0081). Skriv i søkefeltet for å finne alt anna på artist eller spor. Har finnaren delt éi avspeling i to, kryss av bitane og trykk «Slå saman til éi avspeling» (ADR 0083). Det er berre forslag: Last.fm veit ikkje om det var plata, så du merkjer sjølv.</>}
   >
     <Section title="Finn moglege avspelingar" id="vinyl-find">
       <form method="get" action={ctx.cat.href} class="vinyl-form vinyl-find-form">
@@ -387,8 +399,17 @@ export const VinylView: FC<{ ctx: TabCtx; plays: VinylPlay[]; now: Date; finder:
           sub={candidateSub(c)}
           badges={candidateBadges(c)}
           metric={nf(c.track_count)}
-          action={<CandidateMark c={c} finder={finder} />} />
+          action={<>{finder.candidates.length > 1 && <CandidatePick c={c} />}<CandidateMark c={c} finder={finder} /></>} />
       ))}
+      {finder.candidates.length > 1 && (
+        <form method="post" action="/admin/vinyl/merge" id="vinyl-merge" class="vinyl-merge">
+          <input type="hidden" name="return_from" value={finder.fromDay} />
+          <input type="hidden" name="return_to" value={finder.toDay} />
+          {finder.qValue && <input type="hidden" name="return_q" value={finder.qValue} />}
+          <span class="vinyl-merge-hint">Kryss av forslag av same plate som er delte opp, og slå dei saman.</span>
+          <button type="submit" class="btn-ghost">Slå saman til éi avspeling</button>
+        </form>
+      )}
     </Section>
     <Section title="Logg ei avspeling" id="vinyl-add">
       <form method="post" action="/admin/vinyl/log" class="vinyl-form">

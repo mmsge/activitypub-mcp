@@ -315,6 +315,10 @@ details.r { margin-top: 0; }
 .vinyl-actions { display: flex; align-items: flex-end; }
 .vinyl-actions button { width: 100%; }
 .vinyl-del { margin: 0; flex: none; }
+.vinyl-pick { display: flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; margin-right: 6px; flex: none; cursor: pointer; }
+.vinyl-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.vinyl-merge { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0 2px; }
+.vinyl-merge-hint { color: var(--muted); font-size: 13px; }
 .vinyl-open { display: inline-flex; align-items: center; flex: none; text-decoration: none; color: var(--accent-ink); }
 .vinyl-none { padding: 4px 14px 14px; font-size: 14px; color: var(--muted); }
 .vinyl-find-form { border-bottom: 1px solid var(--divider); }

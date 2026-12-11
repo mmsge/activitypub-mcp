@@ -59,9 +59,9 @@ import { applyTripPrune } from './prune-trips.js'
 import { resolveActorByHandle } from '../lib/fetch-actor.js'
 import { followFromAdmin, retryFollowFromAdmin, unfollowFromAdmin, type FollowOutcome } from './follow-admin.js'
 import { logger } from '../lib/logger.js'
-import { vinylFormToInput, finderReturn } from './vinyl-admin.js'
+import { vinylFormToInput, finderReturn, mergeSelection } from './vinyl-admin.js'
 import { logVinylPlay, deleteVinylPlay, deleteVinylPlaySchema } from '../mcp/tools/vinyl-plays.js'
-import { acceptSuggestionsInside, attachScrobbles, detachScrobble, includeScrobble, setPlayCopy } from '../lib/vinyl-play-store.js'
+import { acceptSuggestionsInside, attachScrobbles, detachScrobble, includeScrobble, mergeIntoOnePlay, setPlayCopy } from '../lib/vinyl-play-store.js'
 
 const app = new Hono()
 
@@ -235,6 +235,29 @@ app.post('/vinyl/log', bodyLimit({ maxSize: 8 * 1024 }), async (c) => {
     return vinylBack(c, 'notice', `Logga ${logged.album} av ${logged.artist}.${extra}`, { play: logged.id })
   }
   return vinylBack(c, 'notice', `Logga ${logged.album} av ${logged.artist}.`, keep)
+})
+
+// Ticked candidates as one play (ADR 0083): a record the finder cut in two, or more.
+app.post('/vinyl/merge', bodyLimit({ maxSize: 32 * 1024 }), async (c) => {
+  const body = await c.req.parseBody({ all: true }) as Record<string, unknown>
+  const keep = finderReturn(body)
+  const picked = mergeSelection(body['run'])
+  if (!picked.ok) return vinylBack(c, 'error', picked.message, keep)
+  let r
+  try {
+    r = await mergeIntoOnePlay(picked.input, picked.playIds)
+  } catch (e) {
+    logger.error(e, 'vinyl merge failed')
+    return vinylBack(c, 'error', 'Lagringa feila. Ingenting er endra.', keep)
+  }
+  if (!r.ok) return vinylBack(c, 'error', r.message, keep)
+  let added = 0
+  if (picked.input.tekaren_record_copy_id != null) {
+    added = await acceptSuggestionsInside(r.playId, new Date(picked.input.started_at), new Date(picked.input.ended_at ?? picked.input.started_at))
+  }
+  const folded = r.folded ? ` ${r.folded === 1 ? 'Éi avspeling' : `${r.folded} avspelingar`} vart slegne inn i ho.` : ''
+  const extra = added ? ` La til ${added} ${added === 1 ? 'scrobble' : 'scrobblar'} frå plata.` : ''
+  return vinylBack(c, 'notice', `Slo saman ${picked.runs} forslag til éi avspeling av ${picked.input.album}.${folded}${extra}`, { play: r.playId })
 })
 
 // Which scrobbles make up a play (ADR 0082). Every change goes back to the open play.
