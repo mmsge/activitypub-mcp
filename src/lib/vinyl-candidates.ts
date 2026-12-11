@@ -26,6 +26,23 @@ export interface AlbumRun {
 export const MAX_GAP_MS = 25 * 60_000
 /** The same track again within this is one play scrobbled twice, not a second play. */
 export const DOUBLE_SCROBBLE_MS = 60_000
+/**
+ * A track coming back is the record starting over only when it is one of the run's first
+ * this many tracks: the needle goes back to the start. A repeat further in is a reprise, like
+ * the two «City of Stars» on *La La Land*, and stays in the run (ADR 0083).
+ */
+export const RESTART_TRACKS = 3
+
+/** Whether `key` coming back means the record restarted. `seen` maps a key to the place it first played. */
+function isRestart(seen: Map<string, number>, key: string): boolean {
+  const first = seen.get(key)
+  return first !== undefined && first < RESTART_TRACKS
+}
+
+/** Note where `key` first played in the run. */
+function markSeen(seen: Map<string, number>, key: string, place: number): void {
+  if (!seen.has(key)) seen.set(key, place)
+}
 
 const norm = (s: string) => s.trim().toLowerCase()
 
@@ -39,13 +56,13 @@ function mostCommon(values: string[]): string {
 
 /**
  * Cut scrobbles (oldest first) into runs of one album. A run ends when the album changes,
- * when more than MAX_GAP_MS passes between two tracks, or when a track already in the run
- * comes back, which is the record starting over. Runs shorter than `minTracks` distinct
- * tracks are dropped.
+ * when more than MAX_GAP_MS passes between two tracks, or when one of the run's first
+ * RESTART_TRACKS tracks comes back, which is the record starting over. Runs shorter than
+ * `minTracks` tracks are dropped.
  */
 export function findAlbumRuns(scrobbles: CandidateScrobble[], minTracks = 5): AlbumRun[] {
   const runs: AlbumRun[] = []
-  type Open = { album: string; artists: string[]; tracks: string[]; seen: Set<string>; start: Date; last: Date; lastTrack: string }
+  type Open = { album: string; artists: string[]; tracks: string[]; seen: Map<string, number>; start: Date; last: Date; lastTrack: string }
   let cur: Open | null = null
 
   const close = () => {
@@ -62,15 +79,15 @@ export function findAlbumRuns(scrobbles: CandidateScrobble[], minTracks = 5): Al
       const c: Open = cur
       const gap = s.playedAt.getTime() - c.last.getTime()
       if (c.album === s.album && key === c.lastTrack && gap <= DOUBLE_SCROBBLE_MS) continue
-      if (c.album !== s.album || gap > MAX_GAP_MS || c.seen.has(key)) close()
+      if (c.album !== s.album || gap > MAX_GAP_MS || isRestart(c.seen, key)) close()
     }
     if (!cur) {
-      cur = { album: s.album, artists: [], tracks: [], seen: new Set(), start: s.playedAt, last: s.playedAt, lastTrack: '' }
+      cur = { album: s.album, artists: [], tracks: [], seen: new Map(), start: s.playedAt, last: s.playedAt, lastTrack: '' }
     }
     const c: Open = cur
     c.artists.push(s.artist)
     c.tracks.push(s.track)
-    c.seen.add(key)
+    markSeen(c.seen, key, c.tracks.length - 1)
     c.last = s.playedAt
     c.lastTrack = key
   }
@@ -159,12 +176,12 @@ export function recordFor(s: CandidateScrobble, records: OwnedRecord[], playing:
 /**
  * Cut scrobbles (oldest first) into runs of one owned record, of any length: one track of a
  * single is a run. The same rules as findAlbumRuns end a run: another record, a gap over
- * MAX_GAP_MS, or a track coming back.
+ * MAX_GAP_MS, or one of its first tracks coming back.
  */
 export function findOwnedRuns(scrobbles: CandidateScrobble[], records: OwnedRecord[]): OwnedRun[] {
   const runs: OwnedRun[] = []
   if (!records.length) return runs
-  type Open = { record: OwnedRecord; albums: string[]; artists: string[]; tracks: string[]; seen: Set<string>; start: Date; last: Date; lastTrack: string }
+  type Open = { record: OwnedRecord; albums: string[]; artists: string[]; tracks: string[]; seen: Map<string, number>; start: Date; last: Date; lastTrack: string }
   let cur: Open | null = null
 
   const close = () => {
@@ -190,14 +207,14 @@ export function findOwnedRuns(scrobbles: CandidateScrobble[], records: OwnedReco
     if (open) {
       const gap = s.playedAt.getTime() - open.last.getTime()
       if (open.record === record && key === open.lastTrack && gap <= DOUBLE_SCROBBLE_MS) continue
-      if (open.record !== record || gap > MAX_GAP_MS || open.seen.has(key)) close()
+      if (open.record !== record || gap > MAX_GAP_MS || isRestart(open.seen, key)) close()
     }
-    if (!cur) cur = { record, albums: [], artists: [], tracks: [], seen: new Set(), start: s.playedAt, last: s.playedAt, lastTrack: '' }
+    if (!cur) cur = { record, albums: [], artists: [], tracks: [], seen: new Map(), start: s.playedAt, last: s.playedAt, lastTrack: '' }
     const c = cur as Open
     if (s.album) c.albums.push(s.album)
     c.artists.push(s.artist)
     c.tracks.push(s.track)
-    c.seen.add(key)
+    markSeen(c.seen, key, c.tracks.length - 1)
     c.last = s.playedAt
     c.lastTrack = key
   }
@@ -213,12 +230,12 @@ export function recordForAlbumRun(run: AlbumRun, records: OwnedRecord[]): OwnedR
 
 /**
  * Scrobbles found by a free search, cut into listening sessions: one artist, no gap over
- * MAX_GAP_MS, ending when a track comes back. For what no other rule catches, like a single
+ * MAX_GAP_MS, ending when one of its first tracks comes back. For what no other rule catches, like a single
  * not in Tekaren yet.
  */
 export function findSearchRuns(scrobbles: CandidateScrobble[]): AlbumRun[] {
   const runs: AlbumRun[] = []
-  type Open = { artist: string; albums: string[]; tracks: string[]; seen: Set<string>; start: Date; last: Date; lastTrack: string }
+  type Open = { artist: string; albums: string[]; tracks: string[]; seen: Map<string, number>; start: Date; last: Date; lastTrack: string }
   let cur: Open | null = null
   const close = () => {
     if (cur) runs.push({ album: cur.albums.length ? mostCommon(cur.albums) : cur.tracks[0], artist: cur.artist, startedAt: cur.start, endedAt: cur.last, tracks: cur.tracks })
@@ -230,13 +247,13 @@ export function findSearchRuns(scrobbles: CandidateScrobble[]): AlbumRun[] {
     if (open) {
       const gap = s.playedAt.getTime() - open.last.getTime()
       if (key === open.lastTrack && gap <= DOUBLE_SCROBBLE_MS) continue
-      if (!artistMatches(s.artist, open.artist) || gap > MAX_GAP_MS || open.seen.has(key)) close()
+      if (!artistMatches(s.artist, open.artist) || gap > MAX_GAP_MS || isRestart(open.seen, key)) close()
     }
-    if (!cur) cur = { artist: s.artist, albums: [], tracks: [], seen: new Set(), start: s.playedAt, last: s.playedAt, lastTrack: '' }
+    if (!cur) cur = { artist: s.artist, albums: [], tracks: [], seen: new Map(), start: s.playedAt, last: s.playedAt, lastTrack: '' }
     const c = cur as Open
     if (s.album) c.albums.push(s.album)
     c.tracks.push(s.track)
-    c.seen.add(key)
+    markSeen(c.seen, key, c.tracks.length - 1)
     c.last = s.playedAt
     c.lastTrack = key
   }

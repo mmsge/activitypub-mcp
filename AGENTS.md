@@ -204,8 +204,9 @@ Rules not to "simplify" back:
 - **The admin form reads its times as Oslo wall clock** (`src/lib/oslo-time.ts`), because
   `datetime-local` sends no zone and the admin shows every time in Europe/Oslo.
 - **Candidates are suggestions, never logged automatically** (ADR 0080). `findAlbumRuns`
-  cuts a run on a new album, a gap over 25 minutes, or a track coming back (the record
-  restarting); a double scrobble within a minute counts once.
+  cuts a run on a new album, a gap over 25 minutes, or one of the run's first three
+  tracks coming back (the record restarting). A repeat further in is a reprise, like the two
+  «City of Stars» on *La La Land*, and stays in the run (ADR 0083); a double scrobble within a minute counts once.
 - **Singles come from the shelf, not a lower minimum** (ADR 0081). `findOwnedRuns` matches
   scrobbles against Tekaren's owned records (`TEKAREN_READ_KEY`) and keeps runs of any
   length; lowering `min_tracks` would list every song streamed on its own. A failed
