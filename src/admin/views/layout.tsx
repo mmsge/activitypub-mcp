@@ -315,10 +315,17 @@ details.r { margin-top: 0; }
 .vinyl-actions { display: flex; align-items: flex-end; }
 .vinyl-actions button { width: 100%; }
 .vinyl-del { margin: 0; flex: none; }
-.vinyl-pick { display: flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; margin-right: 6px; flex: none; cursor: pointer; }
-.vinyl-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.vinyl-merge { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0 2px; }
-.vinyl-merge-hint { color: var(--muted); font-size: 13px; }
+.vinyl-pick { display: flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; flex: none; cursor: pointer; }
+.vinyl-pick input { appearance: none; box-sizing: border-box; width: 22px; min-width: 22px; height: 22px; min-height: 0; padding: 0; margin: 0; border-radius: 7px; cursor: pointer;
+  background: var(--input); border: 1.5px solid var(--line-strong); display: grid; place-content: center; }
+.vinyl-pick input::after { content: ""; width: 10px; height: 6px; border: 2.5px solid var(--on-accent); border-top: 0; border-right: 0;
+  transform: rotate(-45deg) translate(1px, -1px); opacity: 0; }
+.vinyl-pick input:checked { background: var(--accent); border-color: var(--accent); }
+.vinyl-pick input:checked::after { opacity: 1; }
+.vinyl-pick input:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.vinyl-merge { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; }
+.vinyl-merge-hint { color: var(--muted); font-size: 13px; flex: 1 1 220px; }
+.vinyl-merge button { flex: 0 1 auto; }
 .vinyl-open { display: inline-flex; align-items: center; flex: none; text-decoration: none; color: var(--accent-ink); }
 .vinyl-none { padding: 4px 14px 14px; font-size: 14px; color: var(--muted); }
 .vinyl-find-form { border-bottom: 1px solid var(--divider); }
