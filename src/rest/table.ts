@@ -236,7 +236,7 @@ export const endpoints: RestEndpoint[] = [
   {
     path: '/vinyl-shelf',
     name: 'get_vinyl_shelf',
-    description: "The records Markus owns in Tekaren, each with its turntable plays (ADR 0084): record_copy_id, title, artist, album_title, year, cover_url (public Cover Art Archive front), format, status, track_count, tracklist_source, plays, plays_matched_by_name, first_played_at, last_played_at; totals; unmatched_plays (logged plays matching no owned record); tekaren_error (why the shelf could not be read, then records is empty). include_tracks=true adds tracklists. Nothing private from Tekaren: no price, notes, provenance or loans.",
+    description: "The records Markus owns in Tekaren, each with its turntable plays (ADR 0084): record_copy_id, title, artist, album_title, year, cover_url (public Cover Art Archive front), format, status, signed, track_count, tracklist_source, plays, plays_matched_by_name, first_played_at, last_played_at; totals; unmatched_plays (logged plays matching no owned record); tekaren_error (why the shelf could not be read, then records is empty). include_tracks=true adds tracklists. Nothing private from Tekaren: no price, notes, provenance or loans.",
     schema: getVinylShelfSchema,
     handler: (input: any) => getVinylShelf(input),
     numbers: [],

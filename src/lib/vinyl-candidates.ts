@@ -112,6 +112,8 @@ export interface OwnedRecord {
   /** The album's year and public Cover Art Archive front (Tekaren ADR 0072). Absent on an older Tekaren. */
   year?: number | null
   cover_url?: string | null
+  /** Signed: true, false, or null when not recorded. Absent on an older Tekaren. */
+  signed?: boolean | null
   /** How far to trust the tracks (Tekaren ADR 0071): 'release', 'representative' (a stand-in
    * from the release group), 'manual', or null with none. Absent on an older Tekaren. */
   tracklist_source?: string | null

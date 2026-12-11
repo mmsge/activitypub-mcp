@@ -71,6 +71,7 @@ export function buildShelf(records: OwnedRecord[], plays: ShelfPlay[], includeTr
       cover_url: r.cover_url ?? null,
       format: r.format,
       status: r.status ?? null,
+      signed: r.signed ?? null,
       track_count: r.tracks.length,
       tracklist_source: r.tracklist_source ?? null,
       plays: t?.count ?? 0,

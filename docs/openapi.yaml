@@ -6412,6 +6412,7 @@ components:
               cover_url: { type: [string, "null"] }
               format: { type: string }
               status: { type: [string, "null"] }
+              signed: { type: [boolean, "null"] }
               track_count: { type: integer }
               tracklist_source: { type: [string, "null"] }
               plays: { type: integer }

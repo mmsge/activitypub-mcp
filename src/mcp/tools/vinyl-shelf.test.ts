@@ -8,7 +8,7 @@ const rec = (id: number, title: string, artist: string, extra: Partial<OwnedReco
 const play = (id: string, artist: string, album: string, at: string, copy: number | null = null): ShelfPlay =>
   ({ id, artist, album, startedAt: new Date(at), tekarenRecordCopyId: copy })
 
-const JANOVE = rec(1, 'Spindelvevriff', 'Janove', { year: 2018, cover_url: 'https://coverartarchive.org/x' })
+const JANOVE = rec(1, 'Spindelvevriff', 'Janove', { signed: true, year: 2018, cover_url: 'https://coverartarchive.org/x' })
 const LA_LA_LAND = rec(13, 'La La Land: Original Motion Picture Soundtrack', 'Various Artists')
 const SIGRID = rec(8, 'Sucker Punch', 'Sigrid')
 
@@ -33,7 +33,7 @@ describe('buildShelf', () => {
       play('3', 'Sabrina Carpenter', 'fruitcake', '2026-12-09T09:10:20Z'),
     ])
     const j = out.records.find((r) => r.record_copy_id === 1)!
-    expect(j).toMatchObject({ plays: 2, plays_matched_by_name: 1, year: 2018, cover_url: 'https://coverartarchive.org/x',
+    expect(j).toMatchObject({ signed: true, plays: 2, plays_matched_by_name: 1, year: 2018, cover_url: 'https://coverartarchive.org/x',
       first_played_at: '2026-12-01T15:31:58.000Z', last_played_at: '2026-12-01T16:26:00.000Z' })
     expect(out.records.find((r) => r.record_copy_id === 8)).toMatchObject({ plays: 0, last_played_at: null })
     expect(out.totals).toEqual({ records: 2, played: 1, never_played: 1, plays: 3 })
