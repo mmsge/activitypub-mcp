@@ -21,6 +21,9 @@ import { getNowPlayingSchema, getNowPlaying } from './tools/now-playing.js'
 import { getTrainTripsSchema, getTrainTrips, getTrainStatsSchema, getTrainStats } from './tools/train-trips.js'
 import { getTripPostsSchema, getTripPosts } from './tools/trip-posts.js'
 import { getTripWeatherSchema, getTripWeather } from './tools/trip-weather.js'
+import { getTripTracksSchema, getTripTracks } from './tools/trip-tracks.js'
+import { getStationDiscrepanciesSchema, getStationDiscrepancies } from './tools/station-discrepancies.js'
+import { getViaductWaypointsSchema, getViaductWaypoints } from './tools/viaduct-waypoints.js'
 import {
   listRailwayLinesSchema, listRailwayLines,
   getLineStatsSchema, getLineStats,
@@ -36,19 +39,27 @@ import { getTheatreSchema, getTheatre, getTheatreDetailsSchema, getTheatreDetail
 import { getHashtagStatsSchema, getHashtagStats, getHashtagTrendsSchema, getHashtagTrends } from './tools/hashtag-stats.js'
 import { getEngagementSchema, getEngagement, getEngagementTrendsSchema, getEngagementTrends } from './tools/engagement.js'
 import { getActorEngagementTrendsSchema, getActorEngagementTrends } from './tools/actor-engagement-trends.js'
+import { getTopPostsSchema, getTopPosts } from './tools/top-posts.js'
 import { getLinkedinPostsSchema, getLinkedinPosts, getLinkedinPostSchema, getLinkedinPost } from './tools/linkedin-posts.js'
 import { getLinkedinStatsSchema, getLinkedinStats } from './tools/linkedin-stats.js'
 import { getThreadLeaderboardSchema, getThreadLeaderboard } from './tools/thread-leaderboard.js'
 import { getThreadTreeSchema, getThreadTree } from './tools/thread-tree.js'
+import {
+  getVinylPlaysSchema, getVinylPlays,
+  logVinylPlayBaseSchema, logVinylPlaySchema, logVinylPlay,
+  deleteVinylPlaySchema, deleteVinylPlay,
+  getVinylCandidatesBaseSchema, getVinylCandidatesSchema, getVinylCandidates,
+} from './tools/vinyl-plays.js'
 
 const SERVER_INSTRUCTIONS =
   "Markivaren is Markus' personal archive (formerly activitypub-mcp; the claude.ai connector " +
   'was called Markus_ActivityPub). It keeps his fediverse posts (Mastodon, BookWyrm, Pixelfed, ' +
   'Loops, NeoDB, Gigowl) and much that never touched ActivityPub: books and reading dates, ' +
   'StoryGraph pages, films and TV, theatre, gigs, Last.fm scrobbles and races, train trips ' +
-  'with weather, YouTube watch history, LinkedIn posts, Tankehav garden pages and two Twitter ' +
-  'archives, plus watchers such as post breakouts and the scrobble/kilometre convergence. ' +
-  'Everything is read-only.'
+  'with their routes and weather, vinyl plays, YouTube watch history, LinkedIn posts, Tankehav ' +
+  'garden pages, and imported Twitter and TikTok archives, plus watchers such as post ' +
+  'breakouts and the scrobble/kilometre convergence. Everything is read-only except the ' +
+  'vinyl-play tools, which log and delete plays.'
 
 export function createMcpServer(): McpServer {
   const server = new McpServer(
@@ -57,14 +68,14 @@ export function createMcpServer(): McpServer {
       version: '1.3.0',
     },
     {
-      // Agents choose tools from this text, not from the server name (ADR 0070).
+      // Agents choose tools from this text, not from the server name (ADR 0084).
       instructions: SERVER_INSTRUCTIONS,
     },
   )
 
   server.tool(
     'get_actor_posts',
-    "Get posts from a specific ActivityPub actor. Defaults to newest-first; set sort_order='asc' with limit=1 to fetch the actor's earliest post in one call, and follow the next_cursor token for deep traversal.",
+    "Get posts from a specific ActivityPub actor, including the imported archives (@MThorr@twitter.com, @mvrkws@twitter.com, @markusrote@tiktok.com). Defaults to newest-first; set sort_order='asc' with limit=1 to fetch the actor's earliest post in one call, and follow the next_cursor token for deep traversal. sort_by orders by an engagement count instead of the date: 'views', 'likes', 'shares' or 'replies' (comments), highest first by default, posts without the count last in either direction, ties on a count newest first — e.g. actor_handle '@markusrote@tiktok.com', since '2025-01-01', until '2026-01-01', sort_by 'views', limit 1 for the most viewed TikTok of 2025. The sort runs in SQL together with every filter, so limit counts posts in ranked order. Every post carries `engagement` {views, likes, shares, replies}: the counts stored WITH the post, not live. WHICH COUNTS EXIST DEPENDS ON THE SOURCE: TikTok posts carry all four as of the export (the posts the profile no longer shows carry likes only); the Twitter archives carry likes and shares, never views or replies; Mastodon posts carry likes and shares as they stood when the post arrived here (often 0 or null) and never views or replies, since Mastodon publishes no reply count. So sort_by 'views' or 'replies' on a Mastodon or Twitter actor puts every post in the no-count tail, newest first, and ranks nothing — use get_engagement for live Mastodon counts. `url` is the post's own page (a TikTok post opens on tiktok.com) and is null for a TikTok post the profile no longer shows. TikTok videos are type 'Video', photo posts 'Image'.",
     getActorPostsSchema.shape,
     async (input) => {
       const result = await getActorPosts(input as any)
@@ -178,6 +189,54 @@ export function createMcpServer(): McpServer {
     getScrobbleStatsSchema.shape,
     async (input) => {
       const result = await getScrobbleStats(input as any)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'get_vinyl_plays',
+    "Plays of a record on the turntable, newest first (ADR 0079). Last.fm never says where a scrobble came from, so this is the archive's own record of which plays were vinyl: one row per play with artist and album (Last.fm spellings), started_at, ended_at (the start of the last scrobbled track, or null when unknown), source ('scrobble_match', 'nfc' or 'manual'), side (null for the whole record), tekaren_record_copy_id, note, finale_url (the finale://album link for the record) and scrobble_count (scrobbles of that album inside the play's window, two hours when ended_at is null, plus scrobbles attached to the play whatever their album tag, minus ones excluded from it; a double scrobble within a minute counts once; ADR 0082). include_scrobbles adds each play's scrobbles in play order (track, artist, album tag, played_at, attached, missing). Filter by artist/album (partial), a from/to window on started_at, or source.",
+    getVinylPlaysSchema.shape,
+    async (input) => {
+      const result = await getVinylPlays(input as any)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'get_vinyl_candidates',
+    "Runs of scrobbles that could have been a record on the turntable (ADR 0080): one album played track after track, newest first. A run ends when the album changes, more than 25 minutes pass between two tracks (a side flip fits), or a track already in the run comes back (the record starting over). A double scrobble of the same track within a minute counts once. It also matches scrobbles against the records Markus owns in Tekaren (ADR 0081), so a single of one or two tracks is found too (kind 'owned_record'); an album run of an owned record carries its copy id. With q set, the candidates are instead the scrobbles whose artist or track matches, cut into listening sessions (kind 'search'). Each candidate: kind, artist (the credit most tracks carry), album, started_at, ended_at (start of the last track), track_count, tracks in played order, tekaren_record_copy_id, record_title, record_format and record_track_count (null when no owned record matches), logged_play_id (a vinyl play already logged within 10 minutes of the start, else null) and finale_url. tekaren_error says why the shelf could not be read, if it could not. A candidate is NOT a play: Last.fm cannot tell vinyl from a stream, so confirm with Markus before passing one to log_vinyl_play with source 'scrobble_match'. Window at most 92 days.",
+    getVinylCandidatesBaseSchema.shape,
+    async (input) => {
+      const parsed = getVinylCandidatesSchema.safeParse(input)
+      if (!parsed.success) {
+        return { content: [{ type: 'text', text: JSON.stringify({ error: parsed.error.issues }, null, 2) }], isError: true }
+      }
+      const result = await getVinylCandidates(parsed.data)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'log_vinyl_play',
+    "Record one play of a record on the turntable (ADR 0079). WRITES to the archive. artist and album must be spelled as Last.fm spells the album; started_at is when the needle went down. Logging the same artist + album + started_at again updates that play instead of adding a second one, so a correction is a re-log. Never touches the scrobbles themselves.",
+    logVinylPlayBaseSchema.shape,
+    async (input) => {
+      const parsed = logVinylPlaySchema.safeParse(input)
+      if (!parsed.success) {
+        return { content: [{ type: 'text', text: JSON.stringify({ error: parsed.error.issues }, null, 2) }], isError: true }
+      }
+      const result = await logVinylPlay(parsed.data)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'delete_vinyl_play',
+    'Remove one vinyl play by its id from get_vinyl_plays (ADR 0079). WRITES to the archive. Use it for a play logged by mistake; to correct a play, log it again with the same artist, album and started_at.',
+    deleteVinylPlaySchema.shape,
+    async (input) => {
+      const result = await deleteVinylPlay(input as any)
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
     }
   )
@@ -323,6 +382,36 @@ export function createMcpServer(): McpServer {
   )
 
   server.tool(
+    'get_trip_tracks',
+    "The line each train trip drew on the map, from viaduct.world's GPX export, as a GeoJSON FeatureCollection: one MultiLineString Feature per leg ([lon, lat] coordinates; viaduct's segments are not in travel order). Properties carry the joined CSV trip (trip_id, journey, operator, train code, distance, departure/arrival) where one has the same stations and local departure time, and null where none does. Look up one leg by trip_id (from get_train_trips) or viaduct_trip_id, or filter by journey, station, year or matched; with_geometry=false lists what has a route without the coordinates. near_lat/near_lon/near_km (default 5 km) keeps only legs whose route passes that point, with closest_km saying how close. Every response states coverage (ADR 0070).",
+    getTripTracksSchema.shape,
+    async (input) => {
+      const result = await getTripTracks(input as any)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'get_station_discrepancies',
+    "Where viaduct.world and the geocoder disagree about a station: every station a trip names, compared with viaduct's own waypoint of the same name from the GPX import (nearest one when viaduct has two). Lists stations at least min_km apart (default 5 km, wrong towns rather than wrong platforms), with both positions and what the geocoder matched; stations the geocoder never placed that viaduct has a position for; and stations viaduct has no waypoint for. Read-only: fixing a row is the pin at Admin → Stations (ADR 0072).",
+    getStationDiscrepanciesSchema.shape,
+    async (input) => {
+      const result = await getStationDiscrepancies(input as any)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'get_viaduct_waypoints',
+    "viaduct.world's own station positions from the GPX import: every waypoint as name, latitude and longitude, sorted by name (two rows for one name is normal, metres apart). viaduct's answer, not the geocoder's; compare the two with get_station_discrepancies. Filter by name (partial match). States when the newest row was imported.",
+    getViaductWaypointsSchema.shape,
+    async (input) => {
+      const result = await getViaductWaypoints(input as any)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
     'list_railway_lines',
     "Every named railway line and fixed link the archive knows about: canonical name, aliases, countries, registry length, and whether Markus has travelled it — with his trip count, on-line kilometres, crossing count and first/last traversal for the ones he has. Filter by kind (line/crossing), country code, travelled true/false, or a free-text name search. The registry is curated by hand rather than derived from OpenStreetMap (ADR 0035), so this is also the list of what get_line_stats can answer for.",
     listRailwayLinesSchema.shape,
@@ -394,7 +483,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'get_watched',
-    "Browse the cached NeoDB catalogue as a paginated table — every item behind this server's stored NeoDB marks (\"finished watching …\", \"played …\", \"listened to …\", \"read …\"), enriched from the catalog item the federated mark only links to. Covers ALL categories, filterable by `category`: tv, movie, book, music, game, podcast, performance (and any future one). COMMON fields on every row: item_url, category, item_type, title/display_title/orig_title, year, cover_url, description, genre, language, area, rating, external_resources, fetched_at. FILM/TV columns (null elsewhere): season_number, episode_count, imdb + imdb_url, tmdb_url, director, actors. CATEGORY-SPECIFIC fields live in the `details` object per row — book: author, isbn, pages, publisher (deduped to a BookWyrm Edition via bookwyrm_book_url when the ISBN matches); music: artist, release_date, track_count, barcode; game: developer, publisher, platform, release_date; podcast: host, feed_url; performance: playwright, director, troupe, venue, opening_date. Every row also carries mark_comments: the note(s) the mark(s) carried, verbatim and unparsed (e.g. \"Sett på kino.\" — where a film was seen), newest mark first, duplicates collapsed, [] when none. THE SHELF DATE — when the thing was actually watched/read/played/listened to — is watched_at (ISO timestamp, null when the mark carried none; for an item marked more than once it is the newest of watched_dates, which lists every distinct date, newest first). It is NOT the post timestamp: a 2016 film backfilled today has watched_at 2016 and a get_actor_posts published_at of today. watched_date_unknown:true means Markus marked it as seen with the date explicitly unknown (dated 2000-01-01 on minreol, the sentinel this server decodes): watched_at is then null and the title belongs to no watch year, so never read it as unwatched or as watched on the day it was marked; filter on watched_date_unknown (true/false) to list or drop those. Filter by title (partial), category, item_type, genre (partial), an exact imdb id, or mark_comment (partial match against those notes — \"kino\" finds every film seen at the cinema); narrow to a period with watched_from/watched_to (\"YYYY-MM-DD\" covers the whole day in UTC, or pass a full ISO timestamp) or the watched_year sugar (watched_year:2016 = everything watched in 2016) — an item matches if ANY of its marks falls in the window, so a re-watched film appears under both years; include_unenriched:true also returns pending/failed rows (with fetch_error/fetch_attempts). sort_by:'watched_at' orders by the shelf date, oldest or newest first via sort_order (items with no date sort last either way); the default sort_by:'fetched_at' is enrichment time, which for a backfilled import is only the order the import ran in. Carries `total` and a `next_cursor` (or legacy offset `page`). For one item's full record + per-field provenance use get_catalogue_details; for the mark itself (when/what) use get_actor_posts.",
+    "Browse the cached NeoDB catalogue as a paginated table — every item behind this server's stored NeoDB marks (\"finished watching …\", \"played …\", \"listened to …\", \"read …\"), enriched from the catalog item the federated mark only links to. ENGLISH METADATA: film/TV title, description, genre, director and actors are re-read from TMDB in en-US where the item links to TMDB (source_map says 'tmdb'), so they read in English even when NeoDB had them in Chinese. ONE ROW PER WORK: a title marked on more than one NeoDB instance (e.g. minreol.dk and neodb.social) is merged on a shared TMDB link or IMDb id (a TV season only ever on its own season's TMDB link), with marks, dates, comments and status combined across instances and every instance URL in item_urls. Covers ALL categories, filterable by `category`: tv, movie, book, music, game, podcast, performance (and any future one). COMMON fields on every row: item_url, category, item_type, title/display_title/orig_title, year, cover_url, description, genre, language, area, rating, external_resources, fetched_at. FILM/TV columns (null elsewhere): season_number, episode_count, imdb + imdb_url, tmdb_url, director, actors. CATEGORY-SPECIFIC fields live in the `details` object per row — book: author, isbn, pages, publisher (deduped to a BookWyrm Edition via bookwyrm_book_url when the ISBN matches); music: artist, release_date, track_count, barcode; game: developer, publisher, platform, release_date; podcast: host, feed_url; performance: playwright, director, troupe, venue, opening_date. Every row also carries mark_comments: the note(s) the mark(s) carried, verbatim and unparsed (e.g. \"Sett på kino.\" — where a film was seen), newest mark first, duplicates collapsed, [] when none. THE SHELF DATE — when the thing was actually watched/read/played/listened to — is watched_at (ISO timestamp, null when the mark carried none; for an item marked more than once it is the newest of watched_dates, which lists every distinct date, newest first). It is NOT the post timestamp: a 2016 film backfilled today has watched_at 2016 and a get_actor_posts published_at of today. watched_date_unknown:true means Markus marked it as seen with the date explicitly unknown (dated 2000-01-01 on minreol, the sentinel this server decodes): watched_at is then null and the title belongs to no watch year, so never read it as unwatched or as watched on the day it was marked; filter on watched_date_unknown (true/false) to list or drop those. Filter by title (partial), category, item_type, genre (partial), an exact imdb id, or mark_comment (partial match against those notes — \"kino\" finds every film seen at the cinema); narrow to a period with watched_from/watched_to (\"YYYY-MM-DD\" covers the whole day in UTC, or pass a full ISO timestamp) or the watched_year sugar (watched_year:2016 = everything watched in 2016) — an item matches if ANY of its marks falls in the window, so a re-watched film appears under both years; include_unenriched:true also returns pending/failed rows (with fetch_error/fetch_attempts). sort_by:'watched_at' orders by the shelf date, oldest or newest first via sort_order (items with no date sort last either way); the default sort_by:'fetched_at' is enrichment time, which for a backfilled import is only the order the import ran in. Carries `total` and a `next_cursor` (or legacy offset `page`). For one item's full record + per-field provenance use get_catalogue_details; for the mark itself (when/what) use get_actor_posts.",
     getWatchedSchema.shape,
     async (input) => {
       const result = await getWatched(input as any)
@@ -518,6 +607,16 @@ export function createMcpServer(): McpServer {
     getActorEngagementTrendsSchema.shape,
     async (input) => {
       const result = await getActorEngagementTrends(input as any)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'get_top_posts',
+    "An actor's most popular posts over a window, ranked by engagement from the stored snapshots, plus the typical post in that window. Use it for 'which of my posts did best this month' and 'how many likes does a post of mine usually get'. sort_by=score (default: favourites*1 + reblogs*3 + replies*2, the breakout weights, the same score get_post_breakouts reports) or favourites|reblogs|replies. Ranking uses each post's PEAK across its snapshot history, so an un-favourite never drops a post from the list; each row also carries its latest counts. By default it ranks across ALL followed actors; pass actor_handle to narrow to one account. exclude_replies (default true) and object_types (default [\"Note\",\"Question\"]) match get_actor_engagement_trends; from/to/since bound published_at. `per_post` gives the mean, median and sum of the latest counts over sampled posts, and `coverage` says how many posts in the window have a snapshot: only sampled posts are ranked or averaged. Unlike get_actor_posts' sort_by likes, which reads the count stored when a Mastodon post arrived (often 0), this reads the live counts the sampler records.",
+    getTopPostsSchema.shape,
+    async (input) => {
+      const result = await getTopPosts(input as any)
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
     }
   )

@@ -1,10 +1,14 @@
 import { getDb } from '../db/client.js'
 import { catalogMetadata, bookMetadata } from '../db/schema.js'
-import { fetchNeodbItem, isUrlTitle, type NeodbItemMetadata } from '../lib/fetch-neodb-item.js'
+import { fetchNeodbItemResult, isUrlTitle, type NeodbItemMetadata } from '../lib/fetch-neodb-item.js'
 import { normalizeIsbn, isbn10to13 } from '../lib/isbn.js'
 import { logger } from '../lib/logger.js'
 import { config } from '../config.js'
-import { sql, and, eq, or } from 'drizzle-orm'
+import { sql, and, eq, ne, or, isNotNull, type SQL } from 'drizzle-orm'
+import { backfillWorkKeys } from './backfill-work-keys.js'
+import { refineWithTmdb, TMDB_MAX_ATTEMPTS, type TmdbOutcome } from '../lib/tmdb-refine.js'
+import { refineOwedItems } from './refine-tmdb.js'
+import { matchKeys, ownWorkKey, preferKey, type WorkKeyRow } from '../lib/work-key.js'
 
 const MAX_PER_RUN = 200 // bound a single pass so a backfill doesn't hammer NeoDB
 const FETCH_DELAY_MS = 200
@@ -163,7 +167,7 @@ async function dedupeBookAgainstBookwyrm(meta: NeodbItemMetadata): Promise<void>
 
 // --- Persistence -------------------------------------------------------------
 
-async function upsertCatalogMetadata(meta: NeodbItemMetadata): Promise<void> {
+async function upsertCatalogMetadata(meta: NeodbItemMetadata, tmdb: TmdbOutcome = { status: 'skipped' }): Promise<void> {
   const db = getDb()
   const now = new Date()
   // Retain the name(s) the mark(s) federated with alongside NeoDB's (localized) title,
@@ -172,11 +176,66 @@ async function upsertCatalogMetadata(meta: NeodbItemMetadata): Promise<void> {
   const sourceMap = markTitles.length
     ? { ...meta.sourceMap, mark_titles: 'activitypub' }
     : meta.sourceMap
-  const values = catalogUpsertValues(meta, markTitles, sourceMap, now)
+  const workKey = await resolveWorkKey(meta)
+  const values = catalogUpsertValues(meta, markTitles, sourceMap, now, workKey, tmdb)
+  // A retryable TMDB failure counts up from the stored attempts; the insert arm starts
+  // at the value catalogUpsertValues gives.
+  const set = tmdb.status === 'failed' && tmdb.retry
+    ? { ...values, tmdbAttempts: sql`${catalogMetadata.tmdbAttempts} + 1` }
+    : values
   await db
     .insert(catalogMetadata)
     .values(values)
-    .onConflictDoUpdate({ target: catalogMetadata.itemUrl, set: values })
+    .onConflictDoUpdate({ target: catalogMetadata.itemUrl, set })
+}
+
+/**
+ * The work this item belongs to (ADR 0075): the key of an already-stored row it shares a
+ * TMDB link or IMDb id with, else its own. Candidates are narrowed in SQL with a loose
+ * match and confirmed in JS with the same `matchKeys` the backfill uses, so the season
+ * rule has one spelling.
+ *
+ * An item that bridges two works already stored apart (its TMDB link matches one, its
+ * IMDb id the other) joins one of them here; `npm run backfill-work-keys` is what folds
+ * the two together, since that needs the whole set.
+ */
+export async function resolveWorkKey(meta: Pick<NeodbItemMetadata, 'itemUrl' | 'category' | 'itemType' | 'tmdbUrl' | 'imdb'>): Promise<string> {
+  const self: WorkKeyRow = {
+    itemUrl: meta.itemUrl, category: meta.category, itemType: meta.itemType,
+    tmdbUrl: meta.tmdbUrl, imdb: meta.imdb,
+  }
+  const own = ownWorkKey(self)
+  const keys = new Set(matchKeys(self))
+  if (!keys.size) return own
+
+  const loose: SQL[] = []
+  for (const key of keys) {
+    if (key.startsWith('tmdb:')) {
+      const [type, id] = key.slice('tmdb:'.length).split('/')
+      loose.push(sql`${catalogMetadata.tmdbUrl} LIKE ${`%themoviedb.org/${type}/${id}%`}`)
+    } else if (key.startsWith('imdb:')) {
+      loose.push(eq(catalogMetadata.imdb, key.slice(key.indexOf('/') + 1)))
+    }
+  }
+  const rows = await getDb()
+    .select({
+      itemUrl: catalogMetadata.itemUrl,
+      category: catalogMetadata.category,
+      itemType: catalogMetadata.itemType,
+      tmdbUrl: catalogMetadata.tmdbUrl,
+      imdb: catalogMetadata.imdb,
+      workKey: catalogMetadata.workKey,
+    })
+    .from(catalogMetadata)
+    .where(and(ne(catalogMetadata.itemUrl, meta.itemUrl), or(...loose)))
+
+  let found: string | null = null
+  for (const row of rows) {
+    if (!matchKeys(row).some((k) => keys.has(k))) continue
+    found = found ? preferKey(found, row.workKey) : row.workKey
+  }
+  if (found) logger.info({ itemUrl: meta.itemUrl, workKey: found }, 'Catalogue item joins a work already stored')
+  return found ?? own
 }
 
 // Written as fetch_error when NeoDB still titled the item with a URL. The row itself is
@@ -198,9 +257,12 @@ export function catalogUpsertValues(
   markTitles: string[],
   sourceMap: unknown,
   now: Date,
+  workKey: string = ownWorkKey(meta),
+  tmdb: TmdbOutcome = { status: 'skipped' },
 ) {
   return {
     itemUrl: meta.itemUrl,
+    workKey,
     category: meta.category,
     itemType: meta.itemType,
     title: meta.title,
@@ -232,6 +294,16 @@ export function catalogUpsertValues(
     fetchError: meta.titlePlaceholder ? TITLE_PLACEHOLDER_ERROR : null,
     fetchAttempts: meta.titlePlaceholder ? 1 : 0,
     lastAttemptAt: now,
+    // TMDB refiner bookkeeping (ADR 0076). Every pass writes all four, so a pass that did
+    // not refine (refiner off, no TMDB link) clears a refinement NeoDB's values have just
+    // overwritten instead of leaving it claimed. A 404 is final: attempts jump to the
+    // cap so the sync stops asking.
+    tmdbRefinedAt: tmdb.status === 'refined' ? now : null,
+    tmdbError: tmdb.status === 'failed' ? tmdb.error : null,
+    tmdbAttempts: tmdb.status === 'failed' ? (tmdb.retry ? 1 : TMDB_MAX_ATTEMPTS) : 0,
+    tmdbRaw: (tmdb.status === 'refined' ? tmdb.raw : null) as Record<string, unknown> | null,
+    // A successful fetch means the instance has the item again (ADR 0077).
+    sourceGoneAt: null,
   }
 }
 
@@ -246,6 +318,9 @@ async function recordFailure(itemUrl: string, hint: { category?: string | null; 
     .insert(catalogMetadata)
     .values({
       itemUrl,
+      // A stub has nothing to match on yet, so it is its own work until a fetch succeeds.
+      // The conflict arm below leaves an existing row's key alone.
+      workKey: `url:${itemUrl}`,
       category: hint.category ?? null,
       itemType: hint.itemType ?? null,
       raw: {},
@@ -267,20 +342,44 @@ async function recordFailure(itemUrl: string, hint: { category?: string | null; 
   logger.warn({ itemUrl, error }, 'Recorded failed NeoDB enrichment (retryable)')
 }
 
+/**
+ * Record that the instance answered 404 for an item already stored with its data
+ * (ADR 0077). A stamp, not an error: the row keeps its record, drops out of the failed
+ * list, and is asked again only once per NEODB_STALE_DAYS. Returns false for a row
+ * that never enriched, which stays an ordinary failure.
+ */
+async function markSourceGone(itemUrl: string): Promise<boolean> {
+  const now = new Date()
+  const rows = await getDb()
+    .update(catalogMetadata)
+    .set({ sourceGoneAt: now, fetchError: null, fetchAttempts: 0, lastAttemptAt: now, fetchedAt: now })
+    .where(and(eq(catalogMetadata.itemUrl, itemUrl), isNotNull(catalogMetadata.enrichedAt)))
+    .returning({ itemUrl: catalogMetadata.itemUrl })
+  if (rows.length) logger.info({ itemUrl }, 'NeoDB no longer has this item; keeping the stored record')
+  return rows.length > 0
+}
+
 // Fetch, dedup (books), and persist one item — recording a failure row if the fetch
 // yields nothing. Returns the mapped metadata on success, else null. Exported as
 // `enrichCatalogueItem` for the repair job, which needs an awaited, per-item result
 // rather than the fire-and-forget ingest queue.
 export async function enrichOne(itemUrl: string, hint: { category?: string | null; itemType?: string | null }): Promise<NeodbItemMetadata | null> {
-  const meta = await fetchNeodbItem(itemUrl)
+  const { meta, status } = await fetchNeodbItemResult(itemUrl)
   if (!meta) {
+    // A 404 on a row that already has its data: the instance has dropped the item, and
+    // the stored record stands (ADR 0077). Anything else is transient and retried.
+    if (status === 404 && await markSourceGone(itemUrl)) return null
     await recordFailure(itemUrl, hint, 'fetch failed or returned no JSON')
     return null
   }
   if (meta.category === 'book' || meta.itemType === 'Edition') {
     try { await dedupeBookAgainstBookwyrm(meta) } catch (e) { logger.warn({ itemUrl, error: e }, 'Book dedup failed (non-fatal)') }
   }
-  await upsertCatalogMetadata(meta)
+  // English metadata from TMDB for film and TV (ADR 0076). Never throws and never blocks:
+  // a failure keeps NeoDB's values and is recorded for the periodic sync to retry.
+  const tmdb = await refineWithTmdb(meta)
+  if (tmdb.status === 'failed') logger.warn({ itemUrl, error: tmdb.error, retry: tmdb.retry }, 'TMDB refinement failed (non-fatal)')
+  await upsertCatalogMetadata(meta, tmdb)
   return meta
 }
 
@@ -327,6 +426,8 @@ async function enrichIfNeeded(itemUrl: string): Promise<void> {
 }
 
 // --- Periodic sync -----------------------------------------------------------
+
+export { tmdbOwed, hasCjk } from './refine-tmdb.js'
 
 /**
  * Every NeoDB catalog URL referenced by a stored mark: the tag hrefs on `objects`
@@ -382,13 +483,18 @@ export async function syncNeodbMetadata(force = config.NEODB_BACKFILL): Promise<
           fetchError: catalogMetadata.fetchError,
           title: catalogMetadata.title,
           displayTitle: catalogMetadata.displayTitle,
+          sourceGoneAt: catalogMetadata.sourceGoneAt,
         })
         .from(catalogMetadata)
   // A row whose stored title is a URL is never fresh, however recent: it was enriched
-  // before the placeholder guard existed, and re-reading it is the whole repair.
+  // before the placeholder guard existed, and re-reading it is the whole repair. A row
+  // the instance answered 404 for counts as fresh for a staleness window from that
+  // answer, so a dropped item is asked about once a window, not every pass (ADR 0077).
   const fresh = new Set(
     freshRows
-      .filter((r) => r.enrichedAt && !r.fetchError && r.enrichedAt >= cutoff)
+      .filter((r) =>
+        (r.enrichedAt && !r.fetchError && r.enrichedAt >= cutoff) ||
+        (r.sourceGoneAt != null && r.sourceGoneAt >= cutoff))
       .filter((r) => !isUrlTitle(r.title) && !isUrlTitle(r.displayTitle))
       .map((r) => r.itemUrl),
   )
@@ -428,5 +534,21 @@ export async function syncNeodbMetadata(force = config.NEODB_BACKFILL): Promise<
     }
   }
 
-  logger.info({ enriched, failed, byCategory, aliasSynced }, 'NeoDB metadata sync complete')
+  // English metadata for rows TMDB still owes (ADR 0076), refined from the stored row so
+  // NeoDB is not asked again for data already here (ADR 0077). Bounded like the batch.
+  let tmdbRefined: number | null = null
+  try { tmdbRefined = (await refineOwedItems({ limit: MAX_PER_RUN })).refined } catch (e) {
+    logger.warn({ error: e }, 'TMDB refinement pass failed (non-fatal)')
+  }
+
+  // Regroup the whole catalogue into works (ADR 0075). The upsert already joins a new
+  // row to a stored twin; this pass is what folds two works together when a later row
+  // bridges them, and it is how the first deploy merges the duplicates already stored.
+  // Local-only and a no-op when nothing changed.
+  let works: Awaited<ReturnType<typeof backfillWorkKeys>> | null = null
+  try { works = await backfillWorkKeys() } catch (e) {
+    logger.warn({ error: e }, 'Work-key regrouping failed (non-fatal)')
+  }
+
+  logger.info({ enriched, failed, byCategory, aliasSynced, tmdbRefined, workKeysUpdated: works?.updated ?? null }, 'NeoDB metadata sync complete')
 }

@@ -1,7 +1,7 @@
 # markivaren
 
 **markivaren** (Markus + *arkivaren*) is Markus' personal archive. It was called
-**activitypub-mcp** until ADR 0070, and its claude.ai connector was `Markus_ActivityPub`.
+**activitypub-mcp** until ADR 0084, and its claude.ai connector was `Markus_ActivityPub`.
 The old name is in the ADRs, in the database (`activitypub` / `apuser`) and in
 `src/activitypub/`, which really is the ActivityPub part. Anything else saying
 activitypub-mcp means this service. Renaming runbook: `docs/renaming.md`.
@@ -62,11 +62,22 @@ account's own recent posts), an ntfy push goes to `n.msge.no` on its own topic
 (`NTFY_TOPIC_BREAKOUT`, default `tut-treff`), plus a low-priority digest each evening.
 `BREAKOUT_ENABLED` is **off by default** and the first run after arming is silent — it
 records where every post already stands rather than replaying the archive. Inspect at
-`/admin/breakouts` or via `get_post_breakouts`. See ADR 0036.
+**Admin → Fediverse → Breakouts** (`/admin/k/fediverse?tab=breakouts`) or via `get_post_breakouts`. See ADR 0036.
 
 The one rule not to "simplify" back: every score is the post's **peak** across its whole
 snapshot history, never the latest snapshot. Engagement counts go down, and reading the
 latest one would let an un-favourite lower the record every other post is measured against.
+
+## Follows
+
+Follows are rows in `follows`, and that table is what the inbox gate reads. Two ways in:
+`FOLLOW_ACTORS` (synced on boot) and **Admin → Fediverse → Følgjer**, which can follow by
+handle or actor URL, retry a pending or rejected follow, and unfollow. The **Hent utboks**
+result offers to follow the actor it just read. See ADR 0074.
+
+- **`FOLLOW_ACTORS` wins on boot.** An unfollow of a listed account comes back at the next
+  restart; the admin badges those rows and says so. Remove it from `/srv/bot/.env` too.
+- **A follow is still not a sampling permission** (ADR 0058).
 
 ## Engagement sampling reaches other people's servers
 
@@ -117,6 +128,40 @@ Rules not to "simplify" back:
 - **The archive's email, phone, IPs, DMs, likes and follower lists are not imported.**
 - **`ARCHIVE_MEDIA_DIR` is never swept** (unlike the image cache): those files are the archive.
 
+## TikTok is an archive actor too
+
+`@markusrote@tiktok.com` is the TikTok account, imported the Twitter way (ADR 0078): one
+actor, one `objects` row per post, `Video` (or `Image` for a photo post) at its own page.
+`npm run build-tiktok-archive -- ~/Jottacloud/TikTok` runs **on the Mac** and writes
+`tiktok-archive.json`; upload that at **Admin → Import → TikTok-arkiv** or run
+`npm run import-tiktok-archive -- <file>` in the container. `get_actor_posts` takes
+`sort_by` (`views`, `likes`, `shares`, `replies`) and returns `engagement` per post.
+
+Rules not to "simplify" back:
+
+- **Never dial tiktok.com.** `tiktok.com` and `www.tiktok.com` are both in `ARCHIVE_DOMAINS`:
+  the handle is on one and every page, the actor's `ap_id` included, on the other. Dropping
+  either sends WebFinger or the actor refresh to TikTok. `get_engagement` refuses archive
+  hosts for the same reason.
+- **Never store the export's CDN links.** `Link` is a signed address that expires in ten
+  days. The build counts how many it holds (several means a photo post) and copies none.
+- **Never serve a `url` that does not open.** The 64 posts with no yt-dlp metadata have a
+  synthetic `ap_id` (`…/@markusrote#arkiv-<UTC second>`) and `url` null. Not the profile,
+  not a search.
+- **The join is the exact second.** The export has no id; `Date` as UTC equals yt-dlp's
+  `timestamp` to the second. No tolerance window, and a shared second pairs nothing.
+- **The export stays on the Mac and only the posts list is read.** DMs, searches and watch
+  history are in the same file. The build reads `Post.Posts.VideoList` and named fields.
+- **The importer does not go through `ingestObject`**, and stores no files. The row helpers
+  are shared with the Twitter importer in `src/jobs/archive-objects.ts`.
+- **Views live in `raw.tiktokArchive.post.views`.** AS2 has no property for them; likes,
+  shares and replies are `totalItems` collections. `metricExpr` and `engagementOf` must agree.
+- **A count sort breaks ties newest first in BOTH directions**, and `metricOrderBy` and
+  `metricKeysetCondition` read that from one constant. `sort_order` reverses the count only.
+  Giving the tie-break the sort's direction looks tidier and makes `asc` and `desc` disagree
+  about which of two equal posts comes first; letting ORDER BY and the cursor's WHERE drift
+  apart pages past or repeats a post at a tie, and never errors.
+
 ## Scrobble races
 
 Two things in the listening history race head-to-head, and a **side is an entity**: an
@@ -146,6 +191,46 @@ Rules not to "simplify" back:
 - `RACE_LEADER_ARTIST` / `RACE_CHALLENGER_ARTIST` are **deprecated** and honoured for one
   release by the tool only; the notifier reads `races.json`. Remove them from
   `/srv/bot/.env`.
+
+## Vinyl plays
+
+Last.fm cannot say a scrobble came from the turntable, so `vinyl_plays` says it: one row per
+play of a record, beside `scrobbles` and never editing them. `get_vinyl_plays`,
+`/api/v1/vinyl-plays`, **Admin → Musikk → Vinyl** (log, list, delete), and the writers
+`log_vinyl_play`, `delete_vinyl_play` and `POST /vinyl/plays`. See ADR 0079.
+
+Rules not to "simplify" back:
+
+- **Artist and album are the Last.fm spellings**, the two values Finale's
+  `finale://album?name=…&artist=…` link takes. Normalising them breaks the sticker link.
+- **A log is an upsert on (artist, album, started_at).** A double tap or a re-run backfill
+  must correct a play, never add a second one.
+- **`POST /vinyl/plays` takes `VINYL_LOG_KEY` only and lives outside `/api/v1`.** That
+  router is read-only and every route on it accepts the read key, which other sites hold.
+- **The admin form reads its times as Oslo wall clock** (`src/lib/oslo-time.ts`), because
+  `datetime-local` sends no zone and the admin shows every time in Europe/Oslo.
+- **Candidates are suggestions, never logged automatically** (ADR 0080). `findAlbumRuns`
+  cuts a run on a new album, a gap over 25 minutes, or one of the run's first three
+  tracks coming back (the record restarting). A repeat further in is a reprise, like the two
+  «City of Stars» on *La La Land*, and stays in the run (ADR 0083). A double scrobble
+  within a minute counts once.
+- **A merge is a log, so it is an upsert** (ADR 0083). Ticked candidates must be one album
+  and at most one Tekaren copy. Plays already logged for a ticked run are folded in, in one
+  transaction, never left beside the merged one to count the same scrobbles twice.
+- **Singles come from the shelf, not a lower minimum** (ADR 0081). `findOwnedRuns` matches
+  scrobbles against Tekaren's owned records (`TEKAREN_READ_KEY`) and keeps runs of any
+  length; lowering `min_tracks` would list every song streamed on its own. A failed
+  Tekaren read must never break the finder.
+- **`scrobble_count` is the album rule plus attached, minus excluded** (ADR 0082). The album
+  rule still matches on album only, because a featured track is filed under its own artist
+  credit ("Maisie Peters & Julia Michaels") on the same album. A double scrobble within a
+  minute counts once.
+- **Attaching never edits `scrobbles`.** `vinyl_play_scrobbles` has no foreign key to it on
+  purpose, and keeps a snapshot, so a scrobble that leaves the archive shows as missing.
+- **A scrobble belongs to one play.** The partial unique index and `takenElsewhere` both
+  guard it; dropping either lets two plays count the same track.
+- **Only «inside» suggestions go in «Legg til alle».** "Like ved", another version and a
+  taken scrobble are a person's call: a stream looks exactly like the next track.
 
 ## Convergence watcher
 
@@ -192,7 +277,7 @@ Concert attendances federate from **Gigowl** (`@markus@gigowl.social`, software 
 `samklang`) as ordinary public Notes whose `tag` carries a `Link` named `Konsert` pointing at
 the concert. That link is the discriminator; the concert URL dereferences as an AS2 `Event`
 and is the join key. `get_gigs` / `get_gig_details` / `get_gig_stats`, `/api/v1/gigs`,
-**Admin → Media → Gigs**, and its own lane on the public stream. See ADR 0037.
+**Admin → Musikk → Konsertar**, and its own lane on the public stream. See ADR 0037.
 
 The origin used to live at `samklang.msge.no` with Nynorsk paths (`/konsert/`, `/oppmote/`,
 `/brukar/`) and moved, in one window, to `gigowl.social` with English ones (`/gig/`,
@@ -220,7 +305,7 @@ Two more rules not to "simplify" back:
 Every conversation rooted in one of Markus' own toots is walked and stored as a **tree of
 ids and links, never of words**: status id, origin, permalink, parent, depth, publish time,
 `@user@host` handle, mine-or-theirs. `get_thread_leaderboard` / `get_thread_tree`,
-`/api/v1/thread-leaderboard` and `/api/v1/thread-tree`, and **Admin → Threads**. The daily
+`/api/v1/thread-leaderboard` and `/api/v1/thread-tree`, and **Admin → Fediverse → Trådar**. The daily
 pass is `THREAD_WALK_INTERVAL_HOURS` (0 disables); the full pass is
 `npm run walk-threads -- --backfill --max-requests=2500`. See ADR 0057.
 
@@ -243,7 +328,7 @@ Rules not to "simplify" back:
 - **A walk REPLACES the node set in one transaction, and a failed fetch never reaches it.**
   That is how a deleted reply disappears with nothing tombstoned — and why a 404 or a
   timeout writes `walk_error` and leaves the stored tree alone. A failure is therefore
-  invisible unless listed, so `/admin/threads` lists it.
+  invisible unless listed, so **Admin → Fediverse → Trådar** lists it.
 - **`newest_node_at` falls back to the ROOT's own `published_at`.** Without it a brand-new
   toot reads as settled the moment it is first walked, during exactly the week its replies
   arrive. Settled (newest node ≥ `THREAD_SETTLED_DAYS`) is skipped by the daily pass; only a
@@ -336,11 +421,51 @@ Rules not to "simplify" back:
 - **"0 rows decoded" on deploy is correct.** Verified empty on 2026-09-25; here the suspicious
   number would be anything else.
 
+## One work per title
+
+Markus marks on more than one NeoDB instance (`minreol.dk`, then `neodb.social` from
+13 November 2026), and each gives a title its own catalogue URL. `catalog_metadata.work_key`
+says which rows are one work, and `get_watched` / `get_catalogue_details` serve one row per
+work with marks merged across instances and every instance URL in `item_urls`. See ADR 0075.
+
+Rules not to "simplify" back:
+
+- **A season never matches on IMDb.** NeoDB gives seasons the show's IMDb id, so an IMDb
+  match would fold season 1, season 2 and the show into one row. A season matches only on
+  a TMDB link naming its own season.
+- **Nothing merges on title.** A row with no TMDB link or IMDb id is its own work.
+- **The representative is stable, not "newest".** Enriched beats a stub, then the lowest
+  item URL. Twins refresh on separate clocks, so newest-enriched would swap the served row.
+- **The regrouping runs at the end of every metadata sync pass.** The upsert can only join
+  one stored twin; folding two works a later row bridges needs the whole table.
+
+## English metadata from TMDB
+
+neodb.social fills film and TV credits and descriptions from Douban, in Chinese. After NeoDB
+enrichment, every item with a TMDB link is re-read from the TMDB API in `en-US`, and TMDB's
+values win where present (`source_map` says `tmdb`). `TMDB_API_TOKEN` (Streaming Guide's
+key) blank disables it; `npm run refine-tmdb` backfills. See ADR 0076.
+
+Rules not to "simplify" back:
+
+- **A failed TMDB call never blocks the mark.** NeoDB's values are stored, `tmdb_error` is
+  set and the periodic sync retries, up to 5 attempts. A 404 is final.
+- **A season reads the season AND the show.** Genres and creators live only on the show.
+- **Only a link naming the item's own kind.** A season carrying the show's TMDB link is left
+  alone, through the same `tmdbKey` as ADR 0075.
+- **Every pass writes `tmdb_refined_at`.** A pass that did not refine clears it, so it never
+  claims a refinement NeoDB's values have since overwritten.
+- **The refiner reads the stored row, never NeoDB** (ADR 0077). `refine-tmdb` and the sync's
+  refine pass ask TMDB only. Going through `enrichOne` re-fetched every item from NeoDB first,
+  and minreol.dk answers 404 for all of them.
+- **A NeoDB 404 on a stored row is `source_gone_at`, not `fetch_error`.** The record stands and
+  is asked about once per `NEODB_STALE_DAYS`. As an error it was re-fetched every pass.
+
 ## Theatre
 
 Markus logs theatre on minreol as NeoDB `Performance` (a play) and `PerformanceProduction`
 (one staging of it) marks, category `performance`. `get_theatre` / `get_theatre_details` /
-`get_theatre_stats`, `/api/v1/theatre*`, **Admin → Media → Theatre**, the stream kind
+`get_theatre_stats`, `/api/v1/theatre*`, **Admin → Sjåing → Teater**, the stream kind
 `theatre` ("såg på teater") and the msge.no topic `teater`. See ADR 0061.
 
 Rules not to "simplify" back:
@@ -417,6 +542,29 @@ Rules not to "simplify" back:
 - **A book is one collapse key across all its statuses** (ADR 0064). A comment often names
   only the Edition URL; keying it apart from the titled generatednote split one book into an
   unstarted half and an unfinished one, and made every title match ambiguous.
+
+## Train routes (GPX)
+
+viaduct.world's GPX export is its own upload at **Admin → Import → Train Routes (GPX)**,
+writing `trip_tracks` (one row per leg, keyed on viaduct's trip id) and `viaduct_waypoints`.
+`get_trip_tracks` / `/api/v1/trip-tracks` serve GeoJSON. See ADR 0070.
+
+Rules not to "simplify" back:
+
+- **The two imports never write each other's tables.** The CSV owns `train_trips`, the
+  geocoder and admin own `stations`; the GPX owns its two tables.
+- **The join is `(from_station, to_station, departure_local)`, at query time.** The GPX desc
+  is the origin's wall clock, so no zone is involved, and there is no foreign key to go stale
+  when a trip is pruned or the GPX arrives before its CSV. `tripTrackMatchSql` is the one
+  spelling of it.
+- **The file is the complete set, and an empty one is refused.** Replace-everything is
+  Markus' choice; the refusal is what keeps a broken export from emptying the table.
+- **Segments are kept in viaduct's order**, which is not travel order. A MultiLineString,
+  never a guessed path.
+- **Waypoints are compared with `stations`, never merged into it** (ADR 0072). Admin →
+  Stations pins one at a time, only to a stored waypoint of that exact name, as a manual row.
+- **`measured_km` is reported, never counted** (ADR 0071). It sums each segment and never
+  bridges a gap, so it undercounts; no total, stat or the convergence watcher may read it.
 
 ## Stack
 

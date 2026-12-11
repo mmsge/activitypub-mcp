@@ -29,12 +29,16 @@ import {
 } from '../mcp/tools/train-trips.js'
 import { getTripPostsSchema, getTripPosts } from '../mcp/tools/trip-posts.js'
 import { getTripWeatherSchema, getTripWeather } from '../mcp/tools/trip-weather.js'
+import { getTripTracksSchema, getTripTracks } from '../mcp/tools/trip-tracks.js'
+import { getStationDiscrepanciesSchema, getStationDiscrepancies } from '../mcp/tools/station-discrepancies.js'
+import { getViaductWaypointsSchema, getViaductWaypoints } from '../mcp/tools/viaduct-waypoints.js'
 import {
   listRailwayLinesSchema, listRailwayLines,
   getLineStatsSchema, getLineStats,
   getLineTripsSchema, getLineTrips,
 } from '../mcp/tools/railway-lines.js'
 import { publicOnly } from '../mcp/tools/scope.js'
+import { getVinylPlaysSchema, getVinylPlays } from '../mcp/tools/vinyl-plays.js'
 import { getGardenPagesSchema, getGardenPages } from '../mcp/tools/garden-pages.js'
 import { getGardenPageSchema, getGardenPage } from '../mcp/tools/garden-page.js'
 import { getBookDetailsSchema, getBookDetails } from '../mcp/tools/book-details.js'
@@ -101,7 +105,7 @@ export const endpoints: RestEndpoint[] = [
   {
     path: '/actor-posts',
     name: 'get_actor_posts',
-    description: "Get posts from a specific ActivityPub actor. Defaults to newest-first; set sort_order=asc with limit=1 for the earliest post, and follow next_cursor for deep traversal.",
+    description: "Get posts from a specific ActivityPub actor, including the imported Twitter and TikTok archives. Defaults to newest-first; set sort_order=asc with limit=1 for the earliest post, and follow next_cursor for deep traversal. sort_by=views|likes|shares|replies orders by that engagement count, posts without it last in either direction, ties newest first. Every post carries `engagement` {views, likes, shares, replies} as stored with the post, not live: TikTok posts carry all four, the Twitter archives likes and shares, Mastodon posts likes and shares as of arrival; views and replies exist only on TikTok posts.",
     schema: getActorPostsSchema,
     handler: publicOnly(getActorPosts),
     numbers: ['limit'],
@@ -216,6 +220,16 @@ export const endpoints: RestEndpoint[] = [
     handler: getScrobbleStats,
     numbers: ['limit'],
     booleans: [],
+    arrays: [],
+  },
+  {
+    path: '/vinyl-plays',
+    name: 'get_vinyl_plays',
+    description: "Plays of a record on the turntable, newest first (ADR 0079): artist, album (Last.fm spellings), started_at, ended_at, source ('scrobble_match', 'nfc' or 'manual'), side, tekaren_record_copy_id, note, finale_url and scrobble_count (the album's scrobbles in the play's window, plus attached ones, minus excluded ones, a double scrobble counted once; ADR 0082). include_scrobbles=true adds each play's scrobbles (track, artist, album tag, played_at, attached, missing). Filter by artist/album (partial), from/to on started_at, or source. Read only; plays are written through the MCP tool log_vinyl_play or POST /vinyl/plays.",
+    schema: getVinylPlaysSchema,
+    handler: getVinylPlays,
+    numbers: ['limit'],
+    booleans: ['include_scrobbles'],
     arrays: [],
   },
   {
@@ -363,6 +377,36 @@ export const endpoints: RestEndpoint[] = [
     arrays: [],
   },
   {
+    path: '/trip-tracks',
+    name: 'get_trip_tracks',
+    description: "The line each train trip drew on the map, from viaduct.world's GPX export, as a GeoJSON FeatureCollection: one MultiLineString Feature per leg, [lon, lat], segments not in travel order. Properties carry the joined CSV trip where one has the same stations and local departure time. Look up by trip_id or viaduct_trip_id, or filter by journey, station, year or matched; with_geometry=false omits the coordinates. near_lat/near_lon/near_km (default 5 km) keeps only legs whose route passes that point, with closest_km saying how close. Every response states coverage.",
+    schema: getTripTracksSchema,
+    handler: getTripTracks,
+    numbers: ['limit', 'page', 'year', 'near_lat', 'near_lon', 'near_km'],
+    booleans: ['matched', 'with_geometry'],
+    arrays: [],
+  },
+  {
+    path: '/station-discrepancies',
+    name: 'get_station_discrepancies',
+    description: "Where viaduct.world and the geocoder disagree about a station: each station compared with viaduct's own waypoint of the same name. Lists stations at least min_km apart (default 5), with both positions; stations not geocoded that viaduct can place; and stations with no waypoint. Read-only.",
+    schema: getStationDiscrepanciesSchema,
+    handler: getStationDiscrepancies,
+    numbers: ['min_km'],
+    booleans: ['include_manual'],
+    arrays: [],
+  },
+  {
+    path: '/viaduct-waypoints',
+    name: 'get_viaduct_waypoints',
+    description: "viaduct.world's own station positions from the GPX import: every waypoint as name, latitude and longitude, sorted by name; two rows for one name is normal. Filter by name (partial match). States when the newest row was imported.",
+    schema: getViaductWaypointsSchema,
+    handler: getViaductWaypoints,
+    numbers: [],
+    booleans: [],
+    arrays: [],
+  },
+  {
     path: '/railway-lines',
     name: 'list_railway_lines',
     description: 'Every named railway line and fixed link the archive knows about: canonical name, aliases, countries, registry length, and whether Markus has travelled it — with trip count, on-line kilometres, crossing count and first/last traversal for the ones he has. Filter by kind (line/crossing), country code, travelled true/false, or a free-text name search. The registry is curated by hand rather than derived from OpenStreetMap.',
@@ -435,7 +479,7 @@ export const endpoints: RestEndpoint[] = [
   {
     path: '/watched',
     name: 'get_watched',
-    description: "Browse the cached NeoDB catalogue (ALL categories) as a paginated table — every item behind this server's stored NeoDB marks, enriched from the linked catalog item. Filter by `category`: tv, movie, book, music, game, podcast, performance. Common fields on every row (item_url, category, item_type, title/display_title/orig_title, year, cover_url, description, genre, language, area, rating, external_resources, fetched_at); film/TV columns (season_number, episode_count, imdb/imdb_url, tmdb_url, director, actors); and a per-category `details` object (book author/isbn/pages/publisher + bookwyrm_book_url; music artist/release_date/track_count/barcode; game developer/publisher/platform; podcast host/feed_url; performance playwright/director/troupe/venue/opening_date). Every row also carries mark_comments (the note(s) the mark(s) carried, verbatim and unparsed, newest first), the mark's shelf state (status: wishlist | progress | complete | dropped, from the NEWEST live mark, plus status_raw verbatim and statuses newest-first), and the shelf date: watched_at (when it was actually watched/read/played/listened to — NOT the post timestamp; the newest date when an item was marked more than once) plus watched_dates (every distinct date, newest first). Filter by title/category/item_type/genre/mark_comment (partial) or exact imdb id; narrow by shelf state with `status` (positive — REQUIRES a tracked mark, so items enriched before the mark store existed are excluded) or `exclude_status` (negative — drops only what is positively known, keeping untracked items; exclude_status=dropped,progress is the honest way to ask for only-what-I-actually-finished); narrow to a period with watched_from/watched_to (YYYY-MM-DD, UTC, both ends inclusive) or watched_year=2016 sugar; watched_date_unknown=true lists titles seen with the date explicitly unknown (dated 2000-01-01 on minreol; their watched_at is null and they belong to no watch year), =false drops them; include_unenriched=true also returns pending/failed rows. sort_by=watched_at orders by the shelf date (sort_order=asc for oldest first) — the default sort_by=fetched_at is enrichment time, which for a backfilled import is just the order the import ran in. Carries `total` and `next_cursor` (or legacy offset `page`). Use /catalogue-details for one item's full record + provenance.",
+    description: "Browse the cached NeoDB catalogue (ALL categories) as a paginated table — every item behind this server's stored NeoDB marks, enriched from the linked catalog item. Filter by `category`: tv, movie, book, music, game, podcast, performance. ONE ROW PER WORK: a title marked on more than one NeoDB instance (e.g. minreol.dk and neodb.social) is merged on a shared TMDB link or IMDb id (a TV season only ever on its own season's TMDB link), with marks, dates, comments and status combined across instances and every instance URL in item_urls. Common fields on every row (item_url, category, item_type, title/display_title/orig_title, year, cover_url, description, genre, language, area, rating, external_resources, fetched_at); film/TV columns (season_number, episode_count, imdb/imdb_url, tmdb_url, director, actors); and a per-category `details` object (book author/isbn/pages/publisher + bookwyrm_book_url; music artist/release_date/track_count/barcode; game developer/publisher/platform; podcast host/feed_url; performance playwright/director/troupe/venue/opening_date). Every row also carries mark_comments (the note(s) the mark(s) carried, verbatim and unparsed, newest first), the mark's shelf state (status: wishlist | progress | complete | dropped, from the NEWEST live mark, plus status_raw verbatim and statuses newest-first), and the shelf date: watched_at (when it was actually watched/read/played/listened to — NOT the post timestamp; the newest date when an item was marked more than once) plus watched_dates (every distinct date, newest first). Filter by title/category/item_type/genre/mark_comment (partial) or exact imdb id; narrow by shelf state with `status` (positive — REQUIRES a tracked mark, so items enriched before the mark store existed are excluded) or `exclude_status` (negative — drops only what is positively known, keeping untracked items; exclude_status=dropped,progress is the honest way to ask for only-what-I-actually-finished); narrow to a period with watched_from/watched_to (YYYY-MM-DD, UTC, both ends inclusive) or watched_year=2016 sugar; watched_date_unknown=true lists titles seen with the date explicitly unknown (dated 2000-01-01 on minreol; their watched_at is null and they belong to no watch year), =false drops them; include_unenriched=true also returns pending/failed rows. sort_by=watched_at orders by the shelf date (sort_order=asc for oldest first) — the default sort_by=fetched_at is enrichment time, which for a backfilled import is just the order the import ran in. Carries `total` and `next_cursor` (or legacy offset `page`). Use /catalogue-details for one item's full record + provenance.",
     schema: getWatchedSchema,
     handler: getWatched,
     numbers: ['limit', 'page', 'watched_year'],
