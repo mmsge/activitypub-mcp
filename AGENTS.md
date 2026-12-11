@@ -206,7 +206,11 @@ Rules not to "simplify" back:
 - **Candidates are suggestions, never logged automatically** (ADR 0080). `findAlbumRuns`
   cuts a run on a new album, a gap over 25 minutes, or one of the run's first three
   tracks coming back (the record restarting). A repeat further in is a reprise, like the two
-  «City of Stars» on *La La Land*, and stays in the run (ADR 0083); a double scrobble within a minute counts once.
+  «City of Stars» on *La La Land*, and stays in the run (ADR 0083). A double scrobble
+  within a minute counts once.
+- **A merge is a log, so it is an upsert** (ADR 0083). Ticked candidates must be one album
+  and at most one Tekaren copy. Plays already logged for a ticked run are folded in, in one
+  transaction, never left beside the merged one to count the same scrobbles twice.
 - **Singles come from the shelf, not a lower minimum** (ADR 0081). `findOwnedRuns` matches
   scrobbles against Tekaren's owned records (`TEKAREN_READ_KEY`) and keeps runs of any
   length; lowering `min_tracks` would list every song streamed on its own. A failed
