@@ -5,7 +5,7 @@ import { and, asc, eq, gte, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm
 import { getDb } from '../db/client.js'
 import { scrobbles, vinylPlays, vinylPlayScrobbles } from '../db/schema.js'
 import { fetchOwnedRecords, type OwnedRecordsResult } from './tekaren.js'
-import { artistMatches, matchKey, type OwnedRecord } from './vinyl-candidates.js'
+import { isCompilationCredit, matchKey, recordArtistMatches, type OwnedRecord } from './vinyl-candidates.js'
 import type { LogVinylPlayInput } from '../mcp/tools/vinyl-plays.js'
 import {
   NEARBY_MS, OPEN_PLAY_MS, albumRuleWindow, completeness, completenessLabel, countPlays, inAlbumRule,
@@ -152,10 +152,12 @@ export interface AttachRow extends Omit<Member, 'how' | 'missing'> {
 export function recordsForPlay(play: { artistName: string; albumName: string }, members: Member[], records: OwnedRecord[]): OwnedRecord[] {
   const album = matchKey(play.albumName)
   const tracks = new Set(members.map((m) => matchKey(m.track)))
-  return records.filter((r) => artistMatches(play.artistName, r.artist) && (
-    [matchKey(r.title), matchKey(r.album_title)].includes(album)
-    || r.tracks.some((t) => tracks.has(matchKey(t.title)))
-  ))
+  return records.filter((r) => {
+    if (!recordArtistMatches(play.artistName, r.artist)) return false
+    if ([matchKey(r.title), matchKey(r.album_title)].includes(album)) return true
+    // A compilation matches any artist, so it needs its title, not just a shared song.
+    return !isCompilationCredit(r.artist) && r.tracks.some((t) => tracks.has(matchKey(t.title)))
+  })
 }
 
 export async function getPlayDetail(id: string, opts: PlayDetailOptions = {}, deps: PlayDetailDeps = { ownedRecords: () => fetchOwnedRecords() }) {
