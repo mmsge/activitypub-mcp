@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { vinylFormToInput } from './vinyl-admin.js'
+import { vinylFormToInput, mergeSelection, pickedValue } from './vinyl-admin.js'
 
 const form = { artist: ' Janove ', album: 'Spindelvevriff', started_at: '2026-12-01T16:31' }
 
@@ -61,5 +61,31 @@ describe('the finder', () => {
     expect(finderReturn({ return_from: '2026-12-01', return_to: 'x' })).toEqual({ from: '2026-12-01' })
     expect(finderReturn({ return_q: 'Kaizers' })).toEqual({ q: 'Kaizers' })
     expect(finderReturn({ return_q: 'K' })).toEqual({})
+  })
+})
+
+describe('mergeSelection', () => {
+  const album = 'La La Land (Original Motion Picture Soundtrack)'
+  const a = { artist: 'Justin Hurwitz', album, started_at: '2026-12-11T14:43:56.000Z', ended_at: '2026-12-11T15:05:36.000Z', copy: null, play: null }
+  const b = { artist: 'Justin Hurwitz', album, started_at: '2026-12-11T15:07:40.000Z', ended_at: '2026-12-11T15:27:01.000Z', copy: 12, play: '6f1c1f6e-6d7a-4c3e-9b4a-1a2b3c4d5e6f' }
+
+  it('spans the ticked runs in any order, with the copy and the logged plays', () => {
+    const r = mergeSelection([pickedValue(b), pickedValue(a)])
+    expect(r).toEqual({
+      ok: true, runs: 2, playIds: [b.play],
+      input: {
+        artist: 'Justin Hurwitz', album, source: 'scrobble_match', tekaren_record_copy_id: 12,
+        started_at: '2026-12-11T14:43:56.000Z', ended_at: '2026-12-11T15:27:01.000Z',
+      },
+    })
+  })
+
+  it('refuses one run, two albums, two copies and a tampered value', () => {
+    expect(mergeSelection(pickedValue(a))).toMatchObject({ ok: false, message: 'Vel minst to forslag å slå saman' })
+    expect(mergeSelection(undefined)).toMatchObject({ ok: false })
+    expect(mergeSelection([pickedValue(a), pickedValue({ ...b, album: 'Florescence' })])).toMatchObject({ ok: false })
+    expect(mergeSelection([pickedValue({ ...a, copy: 3 }), pickedValue(b)])).toMatchObject({ ok: false })
+    expect(mergeSelection([pickedValue(a), '{"artist":1}'])).toMatchObject({ ok: false })
+    expect(mergeSelection([pickedValue(a), pickedValue({ ...b, play: 'x' })])).toMatchObject({ ok: true, playIds: [] })
   })
 })

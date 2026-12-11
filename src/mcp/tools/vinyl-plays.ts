@@ -190,8 +190,10 @@ export const getVinylCandidatesBaseSchema = z.object({
 export const getVinylCandidatesSchema = getVinylCandidatesBaseSchema.refine((v) => Date.parse(v.to) > Date.parse(v.from), { message: 'to must be after from', path: ['to'] })
   .refine((v) => Date.parse(v.to) - Date.parse(v.from) <= 92 * 86_400_000, { message: 'At most 92 days at a time', path: ['to'] })
 
-/** A logged play this close to a run's start is taken to be that run. */
+/** A logged play this close to a run's start, or spanning it, is taken to be that run. */
 const LOGGED_WINDOW_MS = 10 * 60_000
+/** A play that started this long before the window can still span a run inside it. */
+const LOGGED_LOOKBACK_MS = 12 * 3_600_000
 const CANDIDATE_SCAN_LIMIT = 20_000
 const SEARCH_LIMIT = 500
 
@@ -247,10 +249,10 @@ export async function getVinylCandidates(
   }
 
   const logged = await db
-    .select({ id: vinylPlays.id, album: vinylPlays.albumName, startedAt: vinylPlays.startedAt })
+    .select({ id: vinylPlays.id, album: vinylPlays.albumName, startedAt: vinylPlays.startedAt, endedAt: vinylPlays.endedAt })
     .from(vinylPlays)
     .where(and(
-      gte(vinylPlays.startedAt, new Date(from.getTime() - LOGGED_WINDOW_MS)),
+      gte(vinylPlays.startedAt, new Date(from.getTime() - LOGGED_LOOKBACK_MS)),
       lte(vinylPlays.startedAt, new Date(to.getTime() + LOGGED_WINDOW_MS)),
     ))
 
@@ -265,8 +267,12 @@ export async function getVinylCandidates(
     tekaren_error: owned.error,
     owned_records: records.length,
     candidates: found.reverse().map(({ kind, run: r, record }) => {
+      // Near the play's start, or inside its span: a merged play (ADR 0083) covers a run
+      // that started well after it.
+      const start = r.startedAt.getTime()
       const match = logged.find((l) => l.album === r.album
-        && Math.abs(l.startedAt.getTime() - r.startedAt.getTime()) <= LOGGED_WINDOW_MS)
+        && start >= l.startedAt.getTime() - LOGGED_WINDOW_MS
+        && start <= (l.endedAt ?? l.startedAt).getTime() + LOGGED_WINDOW_MS)
       return {
         kind,
         artist: r.artist,

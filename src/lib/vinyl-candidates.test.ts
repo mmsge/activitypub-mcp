@@ -49,6 +49,41 @@ describe('findAlbumRuns', () => {
     expect(runs[0].tracks).toEqual(['A', 'B', 'C', 'D', 'E'])
   })
 
+  it('keeps a reprise in the run: the two «City of Stars» on La La Land (2026-12-11)', () => {
+    const album = 'La La Land (Original Motion Picture Soundtrack)'
+    const play = ([hm, track, artist]: string[]): CandidateScrobble =>
+      ({ playedAt: new Date(`2026-12-11T${hm}Z`), track, artist, album })
+    const rows = [
+      ['14:43:56', 'Another Day of Sun', 'La La Land Cast'],
+      ['14:47:44', 'Someone In The Crowd', 'Emma Stone, Callie Hernandez, Sonoya Mizuno & Jessica Rothe'],
+      ['14:52:03', "Mia & Sebastian's Theme", 'Justin Hurwitz'],
+      ['14:53:40', 'A Lovely Night', 'Ryan Gosling & Emma Stone'],
+      ['14:57:36', "Herman's Habit", 'Justin Hurwitz'],
+      ['14:59:27', 'City Of Stars', 'Ryan Gosling'],
+      ['15:01:18', 'Planetarium', 'Justin Hurwitz'],
+      ['15:05:36', 'Summer Montage / Madeline', 'Justin Hurwitz'],
+      ['15:07:40', 'City of Stars', 'Ryan Gosling & Emma Stone'],
+      ['15:10:09', 'Start a Fire', 'John Legend'],
+      ['15:13:21', 'Engagement Party', 'Justin Hurwitz'],
+      ['15:14:48', 'Audition (The Fools Who Dream)', 'Emma Stone'],
+      ['15:18:36', 'Epilogue', 'Justin Hurwitz'],
+      ['15:26:15', 'The End', 'Justin Hurwitz'],
+      ['15:27:01', 'City of Stars (Humming)', 'Justin Hurwitz featuring Emma Stone'],
+    ].map(play)
+    const runs = findAlbumRuns(rows)
+    expect(runs).toHaveLength(1)
+    expect(runs[0].tracks).toHaveLength(15)
+    expect(runs[0].startedAt).toEqual(new Date('2026-12-11T14:43:56Z'))
+    expect(runs[0].endedAt).toEqual(new Date('2026-12-11T15:27:01Z'))
+  })
+
+  it('still splits when one of the first tracks comes back, but not a later one', () => {
+    const restart = [...SIDE.map((n, i) => s(i * 4, n)), s(30, SIDE[2]), s(34, SIDE[3]), s(38, SIDE[4]), s(42, SIDE[5]), s(46, SIDE[6])]
+    expect(findAlbumRuns(restart).map((r) => r.tracks.length)).toEqual([7, 5])
+    const reprise = [...SIDE.map((n, i) => s(i * 4, n)), s(30, SIDE[3])]
+    expect(findAlbumRuns(reprise).map((r) => r.tracks.length)).toEqual([8])
+  })
+
   it('names the run after the credit most tracks carry', () => {
     const rows = ['A', 'B', 'C', 'D', 'E'].map((n, i) =>
       s(i * 3, n, 'Florescence', i === 2 ? 'Maisie Peters & Julia Michaels' : 'Maisie Peters'))

@@ -6,6 +6,7 @@ import { getDb } from '../db/client.js'
 import { scrobbles, vinylPlays, vinylPlayScrobbles } from '../db/schema.js'
 import { fetchOwnedRecords, type OwnedRecordsResult } from './tekaren.js'
 import { artistMatches, matchKey, type OwnedRecord } from './vinyl-candidates.js'
+import type { LogVinylPlayInput } from '../mcp/tools/vinyl-plays.js'
 import {
   NEARBY_MS, OPEN_PLAY_MS, albumRuleWindow, completeness, completenessLabel, countPlays, inAlbumRule,
   playMembers, playSpan, sideTracks, suggestScrobbles,
@@ -354,4 +355,54 @@ export async function acceptSuggestionsInside(playId: string, from: Date, to: Da
   if (!ids.length) return 0
   const r = await attachScrobbles(playId, ids)
   return r.ok ? ids.length : 0
+}
+
+export type MergeChange = { ok: true; playId: string; folded: number; message: string } | { ok: false; message: string }
+
+/**
+ * Several candidates of one record as one play (ADR 0083). Logs the merged span as an upsert,
+ * like any log, so a play already logged at the earliest start is extended in place and keeps
+ * its id. Every other play logged for a picked run is folded in: its attached and excluded
+ * scrobbles move to the merged play where they still mean something, and the play is deleted.
+ * All in one transaction, so a failure changes nothing.
+ */
+export async function mergeIntoOnePlay(input: LogVinylPlayInput, playIds: string[]): Promise<MergeChange> {
+  const db = getDb()
+  return db.transaction(async (tx) => {
+    const existing = playIds.length ? await tx.select().from(vinylPlays).where(inArray(vinylPlays.id, playIds)) : []
+    const wrong = existing.find((p) => p.albumName !== input.album)
+    if (wrong) return { ok: false as const, message: `Avspelinga ${wrong.albumName} er ikkje same album. Ingenting er endra.` }
+    const note = existing.find((p) => p.note)?.note ?? null
+    const copy = input.tekaren_record_copy_id ?? existing.find((p) => p.tekarenRecordCopyId != null)?.tekarenRecordCopyId ?? null
+    const startedAt = new Date(input.started_at)
+    const endedAt = new Date(input.ended_at ?? input.started_at)
+
+    const [merged] = await tx.insert(vinylPlays)
+      .values({
+        artistName: input.artist, albumName: input.album, startedAt, endedAt,
+        source: input.source, side: null, tekarenRecordCopyId: copy, note,
+      })
+      .onConflictDoUpdate({
+        target: [vinylPlays.artistName, vinylPlays.albumName, vinylPlays.startedAt],
+        // A merged play spans more than one side. The source and note of the play that was
+        // already there stay; a later end is the point of the merge.
+        set: { endedAt: sql`GREATEST(${vinylPlays.endedAt}, ${endedAt.toISOString()}::timestamptz)`, side: null, tekarenRecordCopyId: copy, note: sql`COALESCE(${vinylPlays.note}, ${note})` },
+      })
+      .returning()
+
+    const others = existing.filter((p) => p.id !== merged.id).map((p) => p.id)
+    if (!others.length) return { ok: true as const, playId: merged.id, folded: 0, message: '' }
+    const links = await tx.select().from(vinylPlayScrobbles).where(inArray(vinylPlayScrobbles.playId, others))
+    await tx.delete(vinylPlays).where(inArray(vinylPlays.id, others))
+    const shape = shapeOf(merged)
+    const keep = links.filter((l) => {
+      const inRule = inAlbumRule(shape, { album: l.albumName, playedAt: l.playedAt })
+      // Attached is only needed outside the album rule; excluded only means something inside it.
+      return l.kind === 'attached' ? !inRule : inRule
+    })
+    for (const l of keep) {
+      await tx.insert(vinylPlayScrobbles).values({ ...l, playId: merged.id, createdAt: undefined }).onConflictDoNothing()
+    }
+    return { ok: true as const, playId: merged.id, folded: others.length, message: '' }
+  })
 }
