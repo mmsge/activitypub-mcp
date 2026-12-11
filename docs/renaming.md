@@ -1,8 +1,8 @@
 # Renaming the service
 
-Runbook for ADR 0084: renaming `activitypub-mcp` to `markivaren`. It lists every place
+Runbook for ADR 0085: renaming `activitypub-mcp` to `markivaren`. It lists every place
 the name lives and the order to change them in. Step 1 is done (the PR stacked on ADR
-0084); steps 2 to 4 are still to do.
+0085); steps 2 to 4 are still to do.
 
 ## Order
 
@@ -22,7 +22,7 @@ Each step works on its own. Stopping after any of them leaves nothing broken.
 | Where | Was |
 |-------|-------|
 | `package.json` `name` (then `npm install` to refresh `package-lock.json`) | `activitypub-mcp` |
-| `src/mcp/server.ts:56` MCP server `name` | `activitypub-mcp` |
+| `src/mcp/server.ts:59` MCP server `name` | `activitypub-mcp` |
 | `src/rest/router.ts:73` REST `service` label, and its example in `docs/openapi.yaml` | `activitypub-mcp REST API` |
 | `docs/openapi.yaml` `title` and intro paragraph | `activitypub-mcp API` |
 | `src/stream/feed.ts:167` Atom `<generator>` | `activitypub-mcp` |
@@ -69,7 +69,7 @@ Seven of the User-Agents were the same template. They now share `USER_AGENT` fro
 
 ### Leave alone
 
-- **The ADRs.** They are history. 0084 records the rename.
+- **The ADRs.** They are history. 0085 records the rename.
 - **The database** (`activitypub`, `apuser`, `docker-compose.yml`, `.env.example`).
   Invisible, and renaming it needs a migration.
 - **`name: bot`, `/srv/bot`, `bot.skvip.lol`, port 3000.** Already neutral. The Compose

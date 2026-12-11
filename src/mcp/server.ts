@@ -49,7 +49,10 @@ import {
   logVinylPlayBaseSchema, logVinylPlaySchema, logVinylPlay,
   deleteVinylPlaySchema, deleteVinylPlay,
   getVinylCandidatesBaseSchema, getVinylCandidatesSchema, getVinylCandidates,
+  setVinylPlayCopySchema,
+  setVinylPlayCopy,
 } from './tools/vinyl-plays.js'
+import { getVinylShelfSchema, getVinylShelf } from './tools/vinyl-shelf.js'
 
 const SERVER_INSTRUCTIONS =
   "Markivaren is Markus' personal archive (formerly activitypub-mcp; the claude.ai connector " +
@@ -59,7 +62,7 @@ const SERVER_INSTRUCTIONS =
   'with their routes and weather, vinyl plays, YouTube watch history, LinkedIn posts, Tankehav ' +
   'garden pages, and imported Twitter and TikTok archives, plus watchers such as post ' +
   'breakouts and the scrobble/kilometre convergence. Everything is read-only except the ' +
-  'vinyl-play tools, which log and delete plays.'
+  'vinyl-play tools, which log, change and delete plays.'
 
 export function createMcpServer(): McpServer {
   const server = new McpServer(
@@ -68,7 +71,7 @@ export function createMcpServer(): McpServer {
       version: '1.3.0',
     },
     {
-      // Agents choose tools from this text, not from the server name (ADR 0084).
+      // Agents choose tools from this text, not from the server name (ADR 0085).
       instructions: SERVER_INSTRUCTIONS,
     },
   )
@@ -237,6 +240,30 @@ export function createMcpServer(): McpServer {
     deleteVinylPlaySchema.shape,
     async (input) => {
       const result = await deleteVinylPlay(input as any)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'set_vinyl_play_copy',
+    'Link one vinyl play to the Tekaren record copy it was of, or clear the link with null (ADR 0084). WRITES to the archive. Changes nothing else on the play, unlike a re-log with log_vinyl_play. Take the id from get_vinyl_plays and the copy id from get_vinyl_shelf; warning says when the copy is not on the owned shelf (or the shelf could not be read), but the link is set anyway.',
+    setVinylPlayCopySchema.shape,
+    async (input) => {
+      const parsed = setVinylPlayCopySchema.safeParse(input)
+      if (!parsed.success) {
+        return { content: [{ type: 'text', text: JSON.stringify({ error: parsed.error.issues }, null, 2) }], isError: true }
+      }
+      const result = await setVinylPlayCopy(parsed.data)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'get_vinyl_shelf',
+    "The records Markus owns in Tekaren (on the shelf or lent out), each with how often it has been played on the turntable (ADR 0084). Per record: record_copy_id, title, artist, album_title, year, cover_url (the public Cover Art Archive front), format (lp, ten_inch, single), status, signed (null when not recorded), track_count, tracklist_source, plays, plays_matched_by_name (plays with no copy id that matched on artist and album; set the id with set_vinyl_play_copy), first_played_at and last_played_at. totals counts records, played, never_played and plays. unmatched_plays lists logged plays that match no owned record, such as one of a record not in Tekaren yet. tekaren_error says why the shelf could not be read; then records is empty and every play is unmatched. include_tracks adds the tracklists.",
+    getVinylShelfSchema.shape,
+    async (input) => {
+      const result = await getVinylShelf(getVinylShelfSchema.parse(input))
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
     }
   )

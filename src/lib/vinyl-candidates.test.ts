@@ -93,7 +93,7 @@ describe('findAlbumRuns', () => {
 
 // ---- Owned records (ADR 0081) ----------------------------------------------------------
 
-import { findOwnedRuns, findSearchRuns, matchKey, artistMatches, recordFor, recordForAlbumRun, type OwnedRecord } from './vinyl-candidates.js'
+import { findOwnedRuns, findSearchRuns, matchKey, artistMatches, isCompilationCredit, recordArtistMatches, recordFor, recordForAlbumRun, type OwnedRecord } from './vinyl-candidates.js'
 
 const rec = (id: number, title: string, artist: string, tracks: string[], format = 'lp', album_title: string | null = title): OwnedRecord =>
   ({ record_copy_id: id, title, artist, album_title, format, tracks: tracks.map((t, i) => ({ number: String(i + 1), title: t })) })
@@ -163,6 +163,31 @@ describe('recordFor', () => {
     const run = findAlbumRuns(SIDE.map((n, i) => s(i * 4, n)))[0]
     expect(recordForAlbumRun(run, [rec(1, 'Spindelvevriff', 'Janove', SIDE)])?.record_copy_id).toBe(1)
     expect(recordForAlbumRun(run, [FLORESCENCE])).toBeNull()
+  })
+})
+
+describe('a Various Artists record (ADR 0084)', () => {
+  const LA_LA_LAND = rec(13, 'La La Land: Original Motion Picture Soundtrack', 'Various Artists',
+    ['Another Day of Sun', 'City of Stars'])
+  const ALBUM = 'La La Land (Original Motion Picture Soundtrack)'
+
+  it('knows the compilation credits', () => {
+    expect(isCompilationCredit('Various Artists')).toBe(true)
+    expect(isCompilationCredit('Diverse artister')).toBe(true)
+    expect(isCompilationCredit('Justin Hurwitz')).toBe(false)
+    expect(recordArtistMatches('Justin Hurwitz', 'Various Artists')).toBe(true)
+    expect(recordArtistMatches('Justin Hurwitz', 'Sigrid')).toBe(false)
+  })
+
+  it('names the copy of an album run scrobbled under the composer', () => {
+    const run = findAlbumRuns(['Another Day of Sun', 'Someone In The Crowd', 'City of Stars', 'Planetarium', 'Epilogue']
+      .map((n, i) => s(i * 4, n, ALBUM, 'Justin Hurwitz')))[0]
+    expect(recordForAlbumRun(run, [LA_LA_LAND])?.record_copy_id).toBe(13)
+  })
+
+  it('takes a track only when the scrobbled album is the record, never a song of the same title', () => {
+    expect(recordFor(s(0, 'City of Stars', ALBUM, 'Ryan Gosling'), [LA_LA_LAND])?.record_copy_id).toBe(13)
+    expect(recordFor(s(0, 'City of Stars', 'City of Stars (Cover)', 'Someone Else'), [LA_LA_LAND])).toBeNull()
   })
 })
 
