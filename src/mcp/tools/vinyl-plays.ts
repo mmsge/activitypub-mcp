@@ -4,7 +4,7 @@ import { vinylPlays, scrobbles } from '../../db/schema.js'
 import { findAlbumRuns, findOwnedRuns, findSearchRuns, recordFor, recordForAlbumRun, type OwnedRecord } from '../../lib/vinyl-candidates.js'
 import { fetchOwnedRecords, type OwnedRecordsResult } from '../../lib/tekaren.js'
 import { and, asc, desc, eq, gte, ilike, lte, or, type SQL } from 'drizzle-orm'
-import { membersOf } from '../../lib/vinyl-play-store.js'
+import { membersOf, setPlayCopy } from '../../lib/vinyl-play-store.js'
 import { countPlays } from '../../lib/vinyl-play-tracks.js'
 
 /**
@@ -118,6 +118,35 @@ export async function deleteVinylPlay(input: z.infer<typeof deleteVinylPlaySchem
   const [gone] = await db.delete(vinylPlays).where(eq(vinylPlays.id, input.id)).returning()
   if (!gone) return { error: `No vinyl play with id ${input.id}` }
   return { deleted: present(gone) }
+}
+
+// ---- set_vinyl_play_copy ---------------------------------------------------
+
+export const setVinylPlayCopySchema = z.object({
+  id: z.string().uuid().describe('The play\'s id, from get_vinyl_plays.'),
+  tekaren_record_copy_id: z.number().int().positive().nullable()
+    .describe('The Tekaren record copy the play was of (get_vinyl_shelf lists them), or null to clear it.'),
+})
+
+/**
+ * Link one play to its Tekaren copy, changing nothing else on it (ADR 0084). log_vinyl_play
+ * could do it as a re-log, but that rewrites side, note and end as well.
+ */
+export async function setVinylPlayCopy(
+  input: z.infer<typeof setVinylPlayCopySchema>,
+  deps: { ownedRecords: () => Promise<OwnedRecordsResult> } = { ownedRecords: () => fetchOwnedRecords() },
+) {
+  const copy = input.tekaren_record_copy_id
+  let warning: string | null = null
+  if (copy != null) {
+    const owned = await deps.ownedRecords()
+    if (owned.error) warning = `Kunne ikkje sjekka hylla: ${owned.error}`
+    else if (!owned.records.some((r) => r.record_copy_id === copy)) warning = `Tekaren #${copy} er ikkje blant platene som er eigde no.`
+  }
+  const done = await setPlayCopy(input.id, copy)
+  if (!done.ok) return { error: done.message }
+  const [row] = await getDb().select().from(vinylPlays).where(eq(vinylPlays.id, input.id))
+  return { updated: row ? present(row) : null, message: done.message, warning }
 }
 
 // ---- get_vinyl_plays -------------------------------------------------------
