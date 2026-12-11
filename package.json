@@ -1,6 +1,6 @@
 {
   "name": "activitypub-mcp",
-  "version": "1.3.1",
+  "version": "1.14.0",
   "description": "",
   "scripts": {
     "dev": "tsx watch src/index.ts",
@@ -27,9 +27,13 @@
     "youtube-import-verify": "tsx scripts/youtube-import-verify.ts",
     "classify-youtube-shorts": "tsx scripts/classify-youtube-shorts.ts",
     "import-twitter-archive": "tsx scripts/import-twitter-archive.ts",
+    "build-tiktok-archive": "tsx scripts/build-tiktok-archive.ts",
+    "import-tiktok-archive": "tsx scripts/import-tiktok-archive.ts",
     "recover-legacy-images": "tsx scripts/recover-legacy-images.ts",
     "post-breakouts": "tsx scripts/post-breakouts.ts",
     "walk-threads": "tsx scripts/walk-threads.ts",
+    "backfill-work-keys": "tsx scripts/backfill-work-keys.ts",
+    "refine-tmdb": "tsx scripts/refine-tmdb.ts",
     "lint:openapi": "redocly lint docs/openapi.yaml",
     "format:check": "prettier --check docs/openapi.yaml",
     "format": "prettier --write docs/openapi.yaml",

@@ -108,7 +108,7 @@ Here is what each variable means:
 | `STORYGRAPH_API_URL` | No | sidetal's API as reached from inside the container (on the box: `http://172.18.0.1:4008`). Enables the StoryGraph journal pull behind `get_pages_timeline` / `get_journal_entries`; blank disables it. See ADR 0062. |
 | `STORYGRAPH_API_TOKEN` | No | The bearer token sidetal was started with. Required alongside `STORYGRAPH_API_URL`. Confirm with `npm run sync-storygraph`. |
 | `STORYGRAPH_SYNC_INTERVAL_MINUTES` | No | Minutes between pulls. Default `60`, minimum `5`. |
-| `BREAKOUT_ENABLED` | No | Push an ntfy alert when a post beats your own baseline. **Off by default** — deploy, check `/admin/breakouts`, then arm. See [When a post does well](#when-a-post-does-well). |
+| `BREAKOUT_ENABLED` | No | Push an ntfy alert when a post beats your own baseline. **Off by default** — deploy, check **Admin → Fediverse → Breakouts**, then arm. See [When a post does well](#when-a-post-does-well). |
 | `NTFY_TOPIC_BREAKOUT` | No | ntfy topic for those alerts. Default `tut-treff` — its own topic so it can be muted separately from the scrobble race. |
 | `BREAKOUT_WEIGHT_FAVOURITES` / `_REBLOGS` / `_REPLIES` | No | Score weights. Default `1` / `3` / `2`. Changing one re-scores the whole archive (handled as a silent re-seed). |
 | `BREAKOUT_BASELINE_DAYS` | No | Rolling window the p90/p99 bar is computed over. Default `90`, minimum `7`. The record rung is not windowed. |
@@ -325,7 +325,7 @@ event-ordered stream. See ADR [0018](docs/decision-records/0018-publish-the-arch
 
 ```sh
 STREAM_DOMAIN=meg.msge.no
-STREAM_SOURCES=@markus@skvip.lol|mastodon,@mvrkws@bookwyrm.social|bookwyrm,@markus@pixelfed.babb.no|pixelfed,@markus@loops.video|loops,@markus@minreol.dk|neodb,@markus@rullen.no|rullen,@markus@gigowl.social|samklang
+STREAM_SOURCES=@markus@skvip.lol|mastodon,@mvrkws@bookwyrm.social|bookwyrm,@markus@pixelfed.babb.no|pixelfed,@markus@loops.video|loops,@markus@neodb.social|neodb,@markus@minreol.dk|neodb,@markus@rullen.no|rullen,@markus@gigowl.social|samklang
 STREAM_INCLUDE_UNLISTED=          # unset = unlisted posts stay withheld
 STREAM_SCROBBLE_CUTOFF_MONTHS=12  # daily music digests only this far back
 STREAM_CACHE_TTL_SECONDS=180
@@ -376,7 +376,7 @@ The visibility rule is the load-bearing part, and it is the one irreversible ste
 a post that should not have been public is public the moment a crawler reads it. So
 deploy with `STREAM_DOMAIN` **unset**, then:
 
-1. Open **`/admin/visibility`**. Check the public counts per account look roughly
+1. Open **Admin → Fediverse → Synlegheit**. Check the public counts per account look roughly
    right; open ten withheld rows and confirm each should be withheld; open ten
    publishable rows at their origin and confirm they really are public there.
 2. Set `STREAM_DOMAIN` and `STREAM_SOURCES`, restart, and check from the box before
@@ -396,7 +396,7 @@ deploy with `STREAM_DOMAIN` **unset**, then:
    curl -s https://meg.msge.no/ | grep -oE 'src="https?://[a-z0-9.-]+' | sort -u
    ```
 
-Re-read `/admin/visibility` a week later: a growing `unknown` count means a platform
+Re-read **Admin → Fediverse → Synlegheit** a week later: a growing `unknown` count means a platform
 changed how it serialises addressing and the fail-closed default is quietly costing
 posts.
 
@@ -544,6 +544,9 @@ Or add it directly to an `.mcp.json` (project- or user-scoped):
 | `get_recent_activities` | "What has come in recently?" |
 | `get_scrobbles` | "What did I listen to yesterday? Show my Aphex Twin scrobbles." |
 | `get_scrobble_stats` | "Who are my top artists this month? How many tracks have I scrobbled?" |
+| `get_vinyl_plays` | "What have I played on vinyl this month?" |
+| `get_vinyl_candidates` | "Which whole albums did I play last week that could have been vinyl?" |
+| `log_vinyl_play` / `delete_vinyl_play` | Writes: record or remove one play of a record on the turntable (ADR 0079). |
 | `get_scrobble_timeline` | "Show my listening by month. Which artist owned the summer of 2023?" |
 | `get_pages_timeline` | "How many pages did I read each week this autumn? Which book did I read most of in September?" |
 | `get_journal_entries` | "Show my StoryGraph journal for last week. When did I start Nora?" |
@@ -551,6 +554,7 @@ Or add it directly to an `.mcp.json` (project- or user-scoped):
 | `get_scrobble_race` | "How far behind The Good Witch is Florescence? When will it overtake?" |
 | `get_youtube_watches` | "What did I watch on YouTube yesterday? Show every Any Austin video I've opened." |
 | `get_youtube_stats` | "Which channels do I watch most? What hour of day do I watch at? How many Shorts?" |
+| `get_top_posts` | "Which of my posts did best this month? How many likes, boosts and replies does a post of mine usually get?" |
 | `get_post_breakouts` | "Which of my posts are doing unusually well? Where does my engagement bar sit right now? Why haven't I had an alert?" |
 | `get_reading_events` | "Show my reading timeline. When did I start and finish each book? What have I quoted?" |
 | `get_reading_stats` | "What's the average length of the books I read in 2026? How many pages have I read this year? Which subjects do I read most?" |
@@ -567,6 +571,9 @@ Or add it directly to an `.mcp.json` (project- or user-scoped):
 | `get_theatre_stats` | "How many plays have I seen, per year? Which theatre company have I seen most? Which playwright, director or actor keeps turning up?" |
 | `get_trip_posts` | "What did I post on Sjælland rundt? Show every togselfie with the train it was taken on. Which train was I on when I posted this?" |
 | `get_trip_weather` | "What was the weather on the Bergensbanen that day? How many trips have I taken in snow? Which was the coldest journey?" |
+| `get_trip_tracks` | "Give me the route of the night train to Bergen as GeoJSON. Draw every leg of Fyrste interrail 2016. Which legs have a route but no trip? How often have I gone through Hamburg?" |
+| `get_station_discrepancies` | "Which stations has the geocoder put in the wrong town? Which stations has it never placed?" |
+| `get_viaduct_waypoints` | "Where does viaduct place Praha hl.n.? Give me every station viaduct knows, with coordinates." |
 | `get_linkedin_posts` | "What have I posted on LinkedIn this year, and how did each one do?" |
 | `get_linkedin_post` | "How did the KI-buzzwords post decay — what did its reach look like across exports?" |
 | `get_linkedin_stats` | "Which weekday actually earns me the best engagement rate? Is a 1.8% post good for me or bad? Is the LinkedIn token still working?" |
@@ -1134,7 +1141,7 @@ docker compose exec app npm run post-breakouts # dry run: prints the bars, pushe
 
 Run the migration even if you are not arming the feature yet. The jobs all return at
 their first guard while `BREAKOUT_ENABLED` is unset, so they never touch the table — but
-`/admin/breakouts`, `get_post_breakouts` and `/api/v1/post-breakouts` read it regardless
+**Admin → Fediverse → Breakouts**, `get_post_breakouts` and `/api/v1/post-breakouts` read it regardless
 and will error until `post_breakout_state` exists.
 
 The dry run is the point of the exercise: it prints each account's median, p90, p99 and
@@ -1176,7 +1183,7 @@ Four things worth knowing before you arm it:
 the archive** rather than from the watcher's state — so it answers correctly even with
 notifications unconfigured. Its `armed` list is the debugging surface: rows sitting there
 with nothing arriving on your phone means the push is failing, not that nothing qualifies.
-`/admin/breakouts` is the same data as a page.
+**Admin → Fediverse → Breakouts** is the same data as a page.
 
 Note the horizon: the sampler tracks the most recent `ENGAGEMENT_SAMPLE_RECENT_POSTS`
 (default 20) posts per account, so a post that takes off after twenty newer ones have been
@@ -1304,6 +1311,22 @@ the two share no characters. The page shows whichever hashtag the journey's post
 most, so it updates itself and reports `null` rather than guessing when there is none.
 See [ADR 0024](docs/decision-records/0024-give-the-trip-post-join-a-surface.md).
 
+### Routes on the map
+
+viaduct.world's **GPX** export ("routes, all years") is uploaded at **Admin → Import → Train
+Routes (GPX)**, separately from the CSV. Each track is stored in `trip_tracks` keyed on
+viaduct's trip id, and the station waypoints in `viaduct_waypoints`. A track joins its CSV trip
+at query time on the same stations and local departure time; one with no trip to join is kept
+and listed on the result page. The file is the complete set, so an import replaces both
+tables; a file with no tracks is refused. `get_trip_tracks` and `/api/v1/trip-tracks` serve the
+routes as GeoJSON, and `near_lat`/`near_lon`/`near_km` finds every leg that passed a place,
+stop or no stop. See [ADR 0070](docs/decision-records/0070-a-route-is-its-own-import.md).
+
+**Admin → Reiser → Stasjonar** (and `get_station_discrepancies`) compares every station's geocoded
+position with viaduct's own waypoint for it, lists the ones 5 km or more apart, and pins a
+station to viaduct's position in one click. See
+[ADR 0072](docs/decision-records/0072-viaduct-is-a-second-opinion-on-a-station.md).
+
 ### Weather on the trips
 
 Every station in the trip history is geocoded once (OpenStreetMap/Nominatim), and the
@@ -1422,6 +1445,7 @@ All paths accept `GET`, `QUERY`, and `POST`.
 | `/reading-events` | `get_reading_events` | `actor_handle`, `event_type`, `limit`, `since`, `sort_order`, `cursor` |
 | `/scrobbles` | `get_scrobbles` | `artist`, `album`, `track`, `from`, `to`, `since`, `sort_order`, `limit`, `page`, `cursor` |
 | `/scrobble-stats` | `get_scrobble_stats` | `artist`, `album`, `track`, `from`, `to`, `since`, `group_by`, `limit` |
+| `/vinyl-plays` | `get_vinyl_plays` | `artist`, `album`, `from`, `to`, `source`, `sort_order`, `limit` |
 | `/scrobble-timeline` | `get_scrobble_timeline` | `artist`, `album`, `track`, `from`, `to`, `bucket`, `group_by`, `top_n`, `min_plays`, `timezone`, `include_empty_buckets` |
 | `/pages-timeline` | `get_pages_timeline` | `from`, `to`, `bucket`, `book`, `top_n`, `include_empty_buckets` |
 | `/journal-entries` | `get_journal_entries` | `from`, `to`, `book`, `kind`, `include_deleted`, `limit`, `cursor` |

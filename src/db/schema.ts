@@ -1,6 +1,6 @@
 import {
   pgTable, text, uuid, timestamp, boolean, jsonb,
-  bigserial, bigint, numeric, date, integer, doublePrecision, index, uniqueIndex, check,
+  bigserial, bigint, numeric, date, integer, doublePrecision, index, uniqueIndex, check, primaryKey,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 
@@ -332,8 +332,29 @@ export const catalogMetadata = pgTable('catalog_metadata', {
   // the upsert's values object: see ADR 0013 for why adding it there would unhide the row
   // on every refresh.
   hiddenAt: timestamp('hidden_at', { withTimezone: true }),
+  // The work this row is one instance of (ADR 0075). Rows sharing a TMDB link, or an IMDb
+  // id when both are films or both whole shows, share a key, so a season marked on two
+  // NeoDB instances is served as one row. `tmdb:…` / `imdb:…` when matched, else
+  // `url:<item_url>`: a row with nothing to match on is its own work. Written by the
+  // enrichment upsert and by `npm run backfill-work-keys`, never derived at read time.
+  workKey: text('work_key').notNull(),
+  // TMDB refiner bookkeeping (ADR 0076). `tmdbRefinedAt` is the last enrichment pass that
+  // took fields from TMDB, cleared by any pass that did not; `tmdbError`/`tmdbAttempts`
+  // mirror fetchError/fetchAttempts so a failed TMDB call is visible and retried, never
+  // blocking. `tmdbRaw` holds TMDB's responses as delivered.
+  tmdbRefinedAt: timestamp('tmdb_refined_at', { withTimezone: true }),
+  tmdbError: text('tmdb_error'),
+  tmdbAttempts: integer('tmdb_attempts').notNull().default(0),
+  tmdbRaw: jsonb('tmdb_raw'),
+  // Set when the NeoDB instance answered 404 for a row that already has its data
+  // (ADR 0077): the instance has dropped or lost the item, and the stored record stands.
+  // A stamp, not an error, so the row is neither retried every pass nor listed as a
+  // failed enrichment; it is asked again once per NEODB_STALE_DAYS, and a successful
+  // fetch clears it.
+  sourceGoneAt: timestamp('source_gone_at', { withTimezone: true }),
 }, (t) => [
   index('catalog_metadata_item_url_idx').on(t.itemUrl),
+  index('catalog_metadata_work_key_idx').on(t.workKey),
   index('catalog_metadata_category_idx').on(t.category),
   index('catalog_metadata_imdb_idx').on(t.imdb),
   index('catalog_metadata_bookwyrm_idx').on(t.bookwyrmBookUrl),
@@ -682,6 +703,66 @@ export const scrobbles = pgTable('scrobbles', {
   index('scrobbles_uts_idx').on(t.uts),
   // Last.fm has no stable scrobble id; this composite is the dedupe key.
   uniqueIndex('scrobbles_dedupe_idx').on(t.playedAt, t.trackName, t.artistName),
+])
+
+/**
+ * One play of a record on the turntable (ADR 0079).
+ *
+ * Last.fm does not say where a scrobble came from, so a vinyl play cannot be read off the
+ * `scrobbles` table, and that table must stay a faithful mirror (ADR 0030). This is the
+ * side table that says "this run of plays was the record". It never edits a scrobble.
+ *
+ * `artist_name` and `album_name` are spelled exactly as Last.fm spells the album, which
+ * is what Finale's `finale://album?name=…&artist=…` link takes, so a row maps straight
+ * onto the link an NFC sticker in the sleeve will carry.
+ *
+ * `started_at` is when the needle went down (the first track's scrobble, or the tap).
+ * `ended_at` is the last thing known about the end: the start of the last scrobbled track
+ * for a play matched from scrobbles, or null when nothing says when it stopped.
+ */
+export const vinylPlays = pgTable('vinyl_plays', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  artistName: text('artist_name').notNull(),
+  albumName: text('album_name').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  // 'scrobble_match' (found afterwards in the scrobbles), 'nfc' (a sleeve tap) or 'manual'.
+  source: text('source').notNull(),
+  // Which side, when a play is one side only ('A', 'B', 'C'…). Null means the whole record.
+  side: text('side'),
+  // The copy in Tekaren (`record_copy_id`), when known. Not a foreign key: Tekaren is
+  // another service with its own database.
+  tekarenRecordCopyId: integer('tekaren_record_copy_id'),
+  note: text('note'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('vinyl_plays_started_idx').on(t.startedAt),
+  // Logging the same play twice is an update, never a second play.
+  uniqueIndex('vinyl_plays_dedupe_idx').on(t.artistName, t.albumName, t.startedAt),
+  check('vinyl_plays_source_check', sql`${t.source} IN ('scrobble_match', 'nfc', 'manual')`),
+  check('vinyl_plays_ended_after_started', sql`${t.endedAt} IS NULL OR ${t.endedAt} >= ${t.startedAt}`),
+])
+
+// Which scrobbles make up a vinyl play beyond its album rule (ADR 0082). 'attached': a
+// scrobble Last.fm filed under another album, or none, that was part of the play.
+// 'excluded': one the album rule pulled in that was not, like a stream inside the window.
+// The scrobbles table is never edited. No foreign key to it: a scrobble can leave the
+// archive, and the snapshot columns let the play say so instead of failing.
+export const vinylPlayScrobbles = pgTable('vinyl_play_scrobbles', {
+  playId: uuid('play_id').notNull().references(() => vinylPlays.id, { onDelete: 'cascade' }),
+  scrobbleId: uuid('scrobble_id').notNull(),
+  kind: text('kind').notNull(),
+  playedAt: timestamp('played_at', { withTimezone: true }).notNull(),
+  trackName: text('track_name').notNull(),
+  artistName: text('artist_name').notNull(),
+  albumName: text('album_name'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.playId, t.scrobbleId] }),
+  // A scrobble is attached to one play at most.
+  uniqueIndex('vinyl_play_scrobbles_attached_once_idx').on(t.scrobbleId).where(sql`${t.kind} = 'attached'`),
+  index('vinyl_play_scrobbles_scrobble_idx').on(t.scrobbleId),
+  check('vinyl_play_scrobbles_kind_check', sql`${t.kind} IN ('attached', 'excluded')`),
 ])
 
 // Watcher state for a head-to-head scrobble race (see src/lib/scrobble-race.ts).
@@ -1182,6 +1263,58 @@ export const stationWeather = pgTable('station_weather', {
   index('station_weather_date_idx').on(t.date),
 ])
 
+// The line a trip actually drew on the map, from viaduct.world's GPX export. See ADR 0070.
+//
+// Its own table, filled by its own upload, and never written by the CSV import: the two
+// exports are separate files with separate lifecycles, and one arriving without the
+// other must leave the other alone.
+//
+// Not a foreign key to `train_trips`. The GPX names viaduct's own trip id, which the CSV
+// never exports, so the join is the trip's identity read the way the GPX spells it:
+// `(from_station, to_station, departure_local)`. Done at query time, so a trip pruned and
+// re-entered, or a GPX imported before its CSV, matches the moment both rows exist.
+//
+// `segments` is a GeoJSON MultiLineString's coordinates, `[[[lon, lat], …], …]`, one
+// array per `<trkseg>` in the order delivered. viaduct does not put them in travel order,
+// so neither does this.
+export const tripTracks = pgTable('trip_tracks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** viaduct's trip id, from `trip NNN` in the track's desc. */
+  viaductTripId: text('viaduct_trip_id').notNull(),
+  fromStation: text('from_station').notNull(),
+  toStation: text('to_station').notNull(),
+  /** The origin's wall clock, as the GPX desc gives it. No zone, same as the CSV column. */
+  departureLocal: timestamp('departure_local').notNull(),
+  segments: jsonb('segments').notNull(),
+  pointCount: integer('point_count').notNull(),
+  segmentCount: integer('segment_count').notNull(),
+  /**
+   * The drawn length, km to one decimal: segments summed, gaps between them not bridged.
+   * Reported beside the trip's own `distance_km` and never substituted for it in any
+   * total. See ADR 0071.
+   */
+  measuredKm: doublePrecision('measured_km'),
+  importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('trip_tracks_viaduct_trip_idx').on(t.viaductTripId),
+  index('trip_tracks_identity_idx').on(t.fromStation, t.toStation, t.departureLocal),
+])
+
+// Every station viaduct.world placed on its own map, from the same GPX export.
+// Kept beside `stations`, never merged into it: `stations` is what Nominatim answered and
+// what an admin pinned, and this is what viaduct believes. Two coordinates for one name is
+// normal here (Milano Centrale appears twice, metres apart), so identity is the whole row.
+export const viaductWaypoints = pgTable('viaduct_waypoints', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  latitude: doublePrecision('latitude').notNull(),
+  longitude: doublePrecision('longitude').notNull(),
+  importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('viaduct_waypoints_identity_idx').on(t.name, t.latitude, t.longitude),
+])
+
 // Which named railway lines a trip ran on, and how far along each.
 //
 // Derived, never ingested — the same reasoning that kept `trip_posts` off both of
@@ -1598,4 +1731,18 @@ export const storygraphReads = pgTable('storygraph_reads', {
   check('storygraph_reads_has_a_date', sql`${t.startedOn} IS NOT NULL OR ${t.finishedOn} IS NOT NULL`),
   check('storygraph_reads_in_order', sql`${t.startedOn} IS NULL OR ${t.finishedOn} IS NULL OR ${t.startedOn} <= ${t.finishedOn}`),
   check('storygraph_reads_matched_by', sql`${t.matchedBy} IS NULL OR ${t.matchedBy} IN ('isbn', 'title_author')`),
+])
+
+// One row per import or maintenance run started from the admin (ADR 0073, phase 3).
+// Written after the run, so a row is an outcome: `ok`, a one-line `summary`, and the
+// `error` when it failed. The Import list reads the newest row per kind.
+export const importRuns = pgTable('import_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: text('kind').notNull(),
+  ranAt: timestamp('ran_at', { withTimezone: true }).notNull().defaultNow(),
+  ok: boolean('ok').notNull(),
+  summary: text('summary'),
+  error: text('error'),
+}, (t) => [
+  index('import_runs_kind_ran_at_idx').on(t.kind, t.ranAt.desc()),
 ])

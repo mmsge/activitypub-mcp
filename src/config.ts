@@ -30,6 +30,16 @@ const schema = z.object({
   ADMIN_PASSWORD_HASH: z.string().min(1),
   SESSION_SECRET: z.string().min(32),
   REST_API_KEY: z.string().default(''),
+  // The one key that may WRITE a vinyl play over HTTP (`POST /vinyl/plays`, ADR 0079).
+  // Separate from REST_API_KEY on purpose: that key is read-only and is held by the sites
+  // that republish the archive. Empty leaves the route closed (503).
+  VINYL_LOG_KEY: z.string().default(''),
+  // Tekaren, the record shelf (its ADR 0067). The vinyl finder reads the owned records and
+  // their tracklists from it to suggest plays of records Markus owns, singles included.
+  // Reached on the bridge gateway on the box. An empty key leaves the finder without it:
+  // it still finds whole albums, it just cannot say which copy or suggest a single.
+  TEKAREN_BASE_URL: z.string().default('http://172.18.0.1:4002'),
+  TEKAREN_READ_KEY: z.string().default(''),
   LASTFM_API_KEY: z.string().default(''),
   LASTFM_USERNAME: z.string().default(''),
   // How often to poll Last.fm for new scrobbles, in seconds. Each incremental
@@ -170,6 +180,15 @@ const schema = z.object({
   // staleness window and re-enriches every referenced catalog item on its next run, so
   // newly-added fields/categories backfill immediately after a deploy. Unset once run.
   NEODB_BACKFILL: z.coerce.boolean().default(false),
+  // TMDB API credential for the English-metadata refiner (ADR 0076). Every film and TV
+  // item with a TMDB link is re-read from TMDB in en-US after NeoDB enrichment, so
+  // credits and descriptions read in English whichever instance the mark came from
+  // (neodb.social often fills them from Douban, in Chinese). Either a v4 read access
+  // token (a JWT, sent as a Bearer header) or a v3 API key (sent as `api_key`). Blank
+  // disables the refiner and leaves NeoDB's values as they are. The same key the
+  // Streaming Guide service on the box uses.
+  TMDB_API_TOKEN: z.string().default(''),
+  TMDB_API_URL: z.string().url().default('https://api.themoviedb.org/3'),
   // LinkedIn DMA access token, for the Member Snapshot API. Blank disables the
   // poller entirely; the .xlsx import path keeps working without it.
   //
@@ -292,7 +311,7 @@ const schema = z.object({
   THREAD_SKIP_HOSTS: z.string().default(''),
   // ── Breakout alerts: "this post is doing better than your usual" (record 0036) ──
   // Master switch, off by default. The code can therefore be deployed and inspected
-  // at /admin/breakouts days before anything is allowed to push — the same
+  // at Admin → Fediverse → Breakouts days before anything is allowed to push — the same
   // deploy-then-arm property STREAM_DOMAIN gives the public stream.
   BREAKOUT_ENABLED: z.string().default('')
     .transform(v => ['1', 'true', 'yes', 'on'].includes(v.trim().toLowerCase())),

@@ -1,4 +1,4 @@
-# 0070 — The archive is named for what it keeps, not the protocol it started with
+# 0084 — The archive is named for what it keeps, not the protocol it started with
 
 **Status:** Accepted (the rename itself is not done yet; see `docs/renaming.md`)
 **Date:** 2026-10-26

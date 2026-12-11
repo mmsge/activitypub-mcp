@@ -125,9 +125,19 @@ paths:
       tags: [REST API]
       summary: Get posts from an actor
       description: |
-        Posts from a specific ActivityPub actor. Defaults to newest-first; set
-        `sort_order=asc` with `limit=1` for the earliest post, and follow
+        Posts from a specific ActivityPub actor, including the imported Twitter
+        and TikTok archives (`@markusrote@tiktok.com`). Defaults to newest-first;
+        set `sort_order=asc` with `limit=1` for the earliest post, and follow
         `next_cursor` for deep traversal.
+
+        `sort_by` orders by an engagement count instead of the date. Posts
+        without that count come last in either direction, and ties on a count
+        are newest first in either direction. Every post carries `engagement`,
+        the counts stored with the post: an archive's as of its export, a
+        federated post's as of when it arrived. They are not live. Which counts
+        exist depends on the source: TikTok posts carry all four, the Twitter
+        archives likes and shares, Mastodon posts likes and shares as of
+        arrival; views and replies exist only on TikTok posts. See ADR 0078.
 
         **Public posts only.** This endpoint serves posts the origin server
         marked public; followers-only, unlisted and unaddressed posts are
@@ -157,6 +167,17 @@ paths:
             optional), e.g. `togselfie`. Filtered in SQL so `limit` counts
             matching posts and pagination stays correct.
           schema: { type: string }
+        - name: sort_by
+          in: query
+          description: |
+            What to order by. `published` (default) is the post date. `views`,
+            `likes`, `shares` or `replies` order by that count, posts without it
+            last, ties newest first. A cursor only works with the `sort_by` it
+            came from.
+          schema:
+            type: string
+            enum: [published, views, likes, shares, replies]
+            default: published
         - $ref: "#/components/parameters/SortOrder"
         - $ref: "#/components/parameters/Cursor"
       responses:
@@ -1073,6 +1094,128 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ScrobbleStatsResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /api/v1/vinyl-plays:
+    get:
+      tags: [REST API]
+      summary: Plays of a record on the turntable
+      description: |
+        Which plays were vinyl (ADR 0079). Last.fm never records where a scrobble came
+        from, so this is the archive's own record, kept beside the scrobbles and never
+        editing them. One row per play, newest first. `finale_url` is the
+        `finale://album` link for the record; `scrobble_count` counts that album's
+        scrobbles inside the play's window (two hours when `ended_at` is null), plus
+        scrobbles attached to the play whatever their album tag, minus ones excluded
+        from it, with a double scrobble within a minute counted once (ADR 0082).
+        `include_scrobbles=true` adds each play's scrobbles; off by default.
+      operationId: getVinylPlaysGet
+      parameters:
+        - { name: artist, in: query, schema: { type: string } }
+        - { name: album, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - {
+            name: source,
+            in: query,
+            schema: { type: string, enum: [scrobble_match, nfc, manual] },
+          }
+        - {
+            name: sort_order,
+            in: query,
+            schema: { type: string, enum: [asc, desc], default: desc },
+          }
+        - {
+            name: limit,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 200, default: 50 },
+          }
+        - {
+            name: include_scrobbles,
+            in: query,
+            schema: { type: boolean, default: false },
+          }
+      responses:
+        "200":
+          description: Vinyl plays.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VinylPlaysResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+    post:
+      tags: [REST API]
+      summary: Plays of a record on the turntable (JSON body)
+      operationId: getVinylPlaysPost
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                artist: { type: string }
+                album: { type: string }
+                from: { type: string, format: date-time }
+                to: { type: string, format: date-time }
+                source: { type: string, enum: [scrobble_match, nfc, manual] }
+                sort_order: { type: string, enum: [asc, desc], default: desc }
+                limit: { type: integer, minimum: 1, maximum: 200, default: 50 }
+                include_scrobbles: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Vinyl plays.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VinylPlaysResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/plays:
+    post:
+      tags: [REST API]
+      summary: Log a vinyl play
+      description: |
+        The one route that writes (ADR 0079), built for the NFC sticker link. It takes
+        `VINYL_LOG_KEY` only, never the read-only REST key, and answers 503 while that
+        key is unset. The body is the `log_vinyl_play` tool input; `source` defaults to
+        `nfc` here. Logging the same artist, album and `started_at` again updates that
+        play.
+      operationId: logVinylPlay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [artist, album, started_at]
+              properties:
+                artist: { type: string, description: Last.fm spelling. }
+                album: { type: string, description: Last.fm spelling. }
+                started_at: { type: string, format: date-time }
+                ended_at: { type: string, format: date-time }
+                source:
+                  {
+                    type: string,
+                    enum: [scrobble_match, nfc, manual],
+                    default: nfc,
+                  }
+                side: { type: string, pattern: "^[A-Z]$" }
+                tekaren_record_copy_id: { type: integer, minimum: 1 }
+                note: { type: string, maxLength: 2000 }
+      responses:
+        "200":
+          description: The play as stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  logged: { $ref: "#/components/schemas/VinylPlay" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Disabled" }
@@ -2535,6 +2678,230 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TripPostsResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /api/v1/trip-tracks:
+    get:
+      tags: [REST API]
+      summary: Train routes as GeoJSON
+      description: |
+        The line each train trip drew on the map, from viaduct.world's GPX
+        export, as a GeoJSON FeatureCollection. One `MultiLineString` Feature
+        per leg, `[lon, lat]`; viaduct's segments are not in travel order and
+        are kept as delivered. Properties carry the joined CSV trip (same
+        stations and local departure time), null where there is none. Every
+        response states `coverage`. See ADR 0070.
+      operationId: getTripTracksGet
+      parameters:
+        - name: trip_id
+          in: query
+          description: A train trip id; returns that trip's route.
+          schema: { type: string, format: uuid }
+        - name: viaduct_trip_id
+          in: query
+          description: viaduct.world's own trip number, as in the GPX desc.
+          schema: { type: string }
+        - name: journey
+          in: query
+          description: Journey/trip name (case-insensitive, partial match).
+          schema: { type: string }
+        - name: station
+          in: query
+          description: Origin or destination station (case-insensitive, partial).
+          schema: { type: string }
+        - name: year
+          in: query
+          description: Calendar year of the local departure.
+          schema: { type: integer }
+        - name: matched
+          in: query
+          description: true for tracks joined to a stored trip, false for those with none.
+          schema: { type: boolean }
+        - name: near_lat
+          in: query
+          description: With near_lon, only legs whose route passes within near_km of this point.
+          schema: { type: number, minimum: -90, maximum: 90 }
+        - name: near_lon
+          in: query
+          description: With near_lat, only legs whose route passes within near_km of this point.
+          schema: { type: number, minimum: -180, maximum: 180 }
+        - name: near_km
+          in: query
+          description: Radius for near_lat/near_lon, in km. Route points are about 0.7 km apart.
+          schema:
+            { type: number, exclusiveMinimum: 0, maximum: 200, default: 5 }
+        - name: with_geometry
+          in: query
+          description: false returns properties only, with null geometry.
+          schema: { type: boolean, default: true }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+      responses:
+        "200":
+          description: Train routes as GeoJSON.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripTracksResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+    post:
+      tags: [REST API]
+      summary: Train routes as GeoJSON (JSON body)
+      description: |
+        The line each train trip drew on the map, from viaduct.world's GPX
+        export, as a GeoJSON FeatureCollection. One `MultiLineString` Feature
+        per leg, `[lon, lat]`; viaduct's segments are not in travel order and
+        are kept as delivered. Properties carry the joined CSV trip (same
+        stations and local departure time), null where there is none. Every
+        response states `coverage`. See ADR 0070.
+      operationId: getTripTracksPost
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                trip_id: { type: string, format: uuid }
+                viaduct_trip_id: { type: string }
+                journey: { type: string }
+                station: { type: string }
+                year: { type: integer }
+                matched: { type: boolean }
+                near_lat: { type: number, minimum: -90, maximum: 90 }
+                near_lon: { type: number, minimum: -180, maximum: 180 }
+                near_km:
+                  {
+                    type: number,
+                    exclusiveMinimum: 0,
+                    maximum: 200,
+                    default: 5,
+                  }
+                with_geometry: { type: boolean, default: true }
+                limit: { type: integer, minimum: 1, maximum: 200, default: 20 }
+                page: { type: integer, minimum: 1, default: 1 }
+      responses:
+        "200":
+          description: Train routes as GeoJSON.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripTracksResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /api/v1/station-discrepancies:
+    get:
+      tags: [REST API]
+      summary: Stations where viaduct and the geocoder disagree
+      description: |
+        Where viaduct.world and the geocoder disagree about a station: every
+        station a trip names, compared with viaduct's own waypoint of the same
+        name from the GPX import (the nearest, when viaduct has two). Lists
+        stations at least `min_km` apart, stations not geocoded that viaduct
+        can place, and stations with no waypoint. Read-only. See ADR 0072.
+      operationId: getStationDiscrepanciesGet
+      parameters:
+        - name: min_km
+          in: query
+          description: Flag a station at least this far from viaduct's waypoint.
+          schema: { type: number, minimum: 0, default: 5 }
+        - name: include_manual
+          in: query
+          description: Include stations pinned by hand.
+          schema: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Stations compared with viaduct's waypoints.
+          content:
+            application/json:
+              schema:
+                { $ref: "#/components/schemas/StationDiscrepanciesResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+    post:
+      tags: [REST API]
+      summary: Stations where viaduct and the geocoder disagree (JSON body)
+      description: |
+        Where viaduct.world and the geocoder disagree about a station: every
+        station a trip names, compared with viaduct's own waypoint of the same
+        name from the GPX import (the nearest, when viaduct has two). Lists
+        stations at least `min_km` apart, stations not geocoded that viaduct
+        can place, and stations with no waypoint. Read-only. See ADR 0072.
+      operationId: getStationDiscrepanciesPost
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                min_km: { type: number, minimum: 0, default: 5 }
+                include_manual: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Stations compared with viaduct's waypoints.
+          content:
+            application/json:
+              schema:
+                { $ref: "#/components/schemas/StationDiscrepanciesResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /api/v1/viaduct-waypoints:
+    get:
+      tags: [REST API]
+      summary: viaduct.world station waypoints
+      description: |
+        viaduct.world's own station positions from the GPX import, sorted by
+        name. Two rows for one name is normal (metres apart). viaduct's answer,
+        not the geocoder's. See ADR 0070.
+      operationId: getViaductWaypointsGet
+      parameters:
+        - name: name
+          in: query
+          description: Station name (case-insensitive, partial match).
+          schema: { type: string }
+      responses:
+        "200":
+          description: viaduct.world's station waypoints.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViaductWaypointsResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+    post:
+      tags: [REST API]
+      summary: viaduct.world station waypoints (JSON body)
+      description: |
+        viaduct.world's own station positions from the GPX import, sorted by
+        name. Two rows for one name is normal (metres apart). viaduct's answer,
+        not the geocoder's. See ADR 0070.
+      operationId: getViaductWaypointsPost
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+      responses:
+        "200":
+          description: viaduct.world's station waypoints.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViaductWaypointsResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Disabled" }
@@ -4753,6 +5120,13 @@ components:
             Only posts carrying this hashtag (case-insensitive, leading `#`
             optional), e.g. `togselfie`. Filtered in SQL so `limit` counts
             matching posts.
+        sort_by:
+          type: string
+          enum: [published, views, likes, shares, replies]
+          default: published
+          description: |
+            What to order by. `published` (default) is the post date; a count
+            orders by that count, posts without it last, ties by date.
         sort_order: { type: string, enum: [asc, desc], default: desc }
         cursor: { type: string }
 
@@ -4769,12 +5143,27 @@ components:
         published_at: { type: [string, "null"], format: date-time }
         attachments: { type: [array, "null"], items: { type: object } }
         tags: { type: [array, "null"], items: { type: object } }
+        engagement: { $ref: "#/components/schemas/PostEngagement" }
+
+    PostEngagement:
+      type: object
+      description: |
+        The counts stored with the post, null where it carries none. An
+        archive's are as of its export; a federated post's are as of when it
+        arrived. Views exist only on TikTok posts.
+      properties:
+        views: { type: [number, "null"] }
+        likes: { type: [number, "null"] }
+        shares: { type: [number, "null"] }
+        replies: { type: [number, "null"] }
 
     ActorPostsResponse:
       type: object
       properties:
         count: { type: integer }
         next_cursor: { type: [string, "null"] }
+        sort_by:
+          { type: string, enum: [published, views, likes, shares, replies] }
         sort_order: { type: string, enum: [asc, desc] }
         filters:
           type: object
@@ -4891,6 +5280,18 @@ components:
       type: object
       properties:
         item_url: { type: string }
+        work_key:
+          type: string
+          description: >
+            The work this row stands for (ADR 0075): `tmdb:…`, `imdb:…`, or `url:<item_url>`
+            when nothing matched. A title marked on several NeoDB instances is one row.
+        item_urls:
+          type: array
+          items: { type: string }
+          description: >
+            Every NeoDB instance URL the work was marked on, oldest enrichment first. Marks,
+            dates, comments and status are merged across all of them; either URL resolves
+            to this row in catalogue-details.
         category: { type: [string, "null"] }
         item_type: { type: [string, "null"] }
         title: { type: [string, "null"] }
@@ -5423,7 +5824,29 @@ components:
       type: object
       description: One NeoDB catalogue item's full cached record, incl. per-field provenance.
       properties:
+        tmdb_refined_at:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            When English metadata was last laid over NeoDB's from TMDB (ADR 0076). Fields
+            it set say `tmdb` in source_map. Null when not refined on the last pass.
+        tmdb_error:
+          type: [string, "null"]
+          description: Why the last TMDB call failed; retried by the periodic sync.
+        tmdb_attempts: { type: integer }
         item_url: { type: string }
+        work_key:
+          type: string
+          description: >
+            The work this row stands for (ADR 0075): `tmdb:…`, `imdb:…`, or `url:<item_url>`
+            when nothing matched. A title marked on several NeoDB instances is one row.
+        item_urls:
+          type: array
+          items: { type: string }
+          description: >
+            Every NeoDB instance URL the work was marked on, oldest enrichment first. Marks,
+            dates, comments and status are merged across all of them; either URL resolves
+            to this row in catalogue-details.
         category: { type: [string, "null"] }
         item_type: { type: [string, "null"] }
         title: { type: [string, "null"] }
@@ -5887,6 +6310,42 @@ components:
         scrobbles:
           type: array
           items: { $ref: "#/components/schemas/Scrobble" }
+
+    VinylPlay:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        artist: { type: string }
+        album: { type: string }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: [string, "null"], format: date-time }
+        source: { type: string, enum: [scrobble_match, nfc, manual] }
+        side: { type: [string, "null"] }
+        tekaren_record_copy_id: { type: [integer, "null"] }
+        note: { type: [string, "null"] }
+        finale_url: { type: string }
+        scrobble_count: { type: integer }
+        scrobbles:
+          description: Only with `include_scrobbles`. The play's scrobbles in play order.
+          type: array
+          items:
+            type: object
+            properties:
+              track: { type: string }
+              artist: { type: string }
+              album: { type: [string, "null"] }
+              played_at: { type: string, format: date-time }
+              attached: { type: boolean }
+              missing: { type: boolean }
+
+    VinylPlaysResponse:
+      type: object
+      properties:
+        count: { type: integer }
+        sort_order: { type: string, enum: [asc, desc] }
+        plays:
+          type: array
+          items: { $ref: "#/components/schemas/VinylPlay" }
 
     ScrobbleStatsResponse:
       type: object
@@ -6713,6 +7172,12 @@ components:
         toLon:
           type: [number, "null"]
           description: Destination station longitude (WGS84); null when not geocoded.
+        measuredKm:
+          type: [number, "null"]
+          description: |
+            Drawn length of the leg's viaduct.world GPX route, km to one decimal:
+            segments summed, gaps not bridged. Shown beside `distanceKm`, never
+            in place of it; null where no route is stored. See ADR 0071.
 
     TrainTripsResponse:
       type: object
@@ -6726,6 +7191,116 @@ components:
           type: array
           items: { $ref: "#/components/schemas/Trip" }
 
+    StationComparison:
+      type: object
+      properties:
+        name: { type: string }
+        latitude: { type: [number, "null"] }
+        longitude: { type: [number, "null"] }
+        display_name:
+          type: [string, "null"]
+          description: What the geocoder matched.
+        country_code: { type: [string, "null"] }
+        source: { type: string, enum: [nominatim, manual] }
+        viaduct_latitude: { type: number }
+        viaduct_longitude: { type: number }
+        distance_km:
+          type: [number, "null"]
+          description: km between the two positions; null when the station is not geocoded.
+
+    StationDiscrepanciesResponse:
+      type: object
+      properties:
+        min_km: { type: number }
+        coverage:
+          type: object
+          properties:
+            stations: { type: integer }
+            viaduct_waypoints: { type: integer }
+            agreeing: { type: integer }
+        disagreeing:
+          type: array
+          items: { $ref: "#/components/schemas/StationComparison" }
+        not_geocoded:
+          type: array
+          items: { $ref: "#/components/schemas/StationComparison" }
+        no_waypoint:
+          type: array
+          items: { type: string }
+
+    ViaductWaypointsResponse:
+      type: object
+      properties:
+        count: { type: integer }
+        imported_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the newest of these rows was imported; null when there are none.
+        waypoints:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              latitude: { type: number }
+              longitude: { type: number }
+
+    TripTracksResponse:
+      type: object
+      properties:
+        type: { type: string, enum: [FeatureCollection] }
+        count: { type: integer }
+        page: { type: integer }
+        coverage:
+          type: object
+          properties:
+            tracks: { type: integer }
+            matched_to_trips: { type: integer }
+        features:
+          type: array
+          items:
+            type: object
+            properties:
+              type: { type: string, enum: [Feature] }
+              geometry:
+                type: [object, "null"]
+                properties:
+                  type: { type: string, enum: [MultiLineString] }
+                  coordinates:
+                    type: array
+                    items:
+                      type: array
+                      items:
+                        type: array
+                        items: { type: number }
+                        minItems: 2
+                        maxItems: 2
+              properties:
+                type: object
+                properties:
+                  viaduct_trip_id: { type: string }
+                  from: { type: string }
+                  to: { type: string }
+                  departure_local:
+                    type: string
+                    description: The origin's wall clock, `YYYY-MM-DD HH:MM:SS`, no zone.
+                  point_count: { type: integer }
+                  segment_count: { type: integer }
+                  trip_id: { type: [string, "null"], format: uuid }
+                  journey: { type: [string, "null"] }
+                  operator: { type: [string, "null"] }
+                  train_code: { type: [string, "null"] }
+                  mode: { type: [string, "null"] }
+                  distance_km: { type: [number, "null"] }
+                  measured_km:
+                    type: [number, "null"]
+                    description: The drawn route's length, km to one decimal. Never a replacement for distance_km.
+                  closest_km:
+                    type: [number, "null"]
+                    description: Only with near_lat/near_lon. How close the route comes to that point, in km.
+                  status: { type: [string, "null"] }
+                  departure_at: { type: [string, "null"], format: date-time }
+                  arrival_at: { type: [string, "null"], format: date-time }
     TripPostsResponse:
       type: object
       properties:
