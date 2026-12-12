@@ -229,7 +229,8 @@ Rules not to "simplify" back:
   «Various Artists» soundtrack is scrobbled under each track's artist. Dropping the album
   guard in `recordFor` lets any artist's song of the same title match it.
 - **The shelf counts a play by copy id, else by name** (`get_vinyl_shelf`,
-  `/api/v1/vinyl-shelf`, ADR 0084). msge.no republishes it, so add nothing private from
+  `/api/v1/vinyl-shelf`, ADR 0084). Side A then side B is ONE play of the record (ADR 0090):
+  `plays` folds sides, `side_plays` is the row count. msge.no republishes it, so add nothing private from
   Tekaren to it. `set_vinyl_play_copy` changes only the copy id; do not route it through
   the upsert, which rewrites side, note and end.
 
