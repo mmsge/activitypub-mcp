@@ -55,11 +55,28 @@ import {
 import { getVinylShelfSchema, getVinylShelf } from './tools/vinyl-shelf.js'
 import { startVinylSideSchema, startVinylSideCheckedSchema, startVinylSide, stopVinylSideSchema, stopVinylSide } from './tools/vinyl-side.js'
 
+const SERVER_INSTRUCTIONS =
+  "Markivaren is Markus' personal archive (formerly activitypub-mcp; the claude.ai connector " +
+  'was called Markus_ActivityPub). It keeps his fediverse posts (Mastodon, BookWyrm, Pixelfed, ' +
+  'Loops, NeoDB, Gigowl) and much that never touched ActivityPub: books and reading dates, ' +
+  'StoryGraph pages, films and TV, theatre, gigs, Last.fm scrobbles and races, train trips ' +
+  'with their routes and weather, vinyl plays, YouTube watch history, LinkedIn posts, Tankehav ' +
+  'garden pages, and imported Twitter and TikTok archives, plus watchers such as post ' +
+  'breakouts and the scrobble/kilometre convergence. Everything is read-only except the ' +
+  'vinyl tools: the play tools log, change and delete plays, and the side tools ' +
+  '(start_vinyl_side, stop_vinyl_side) also scrobble to Last.fm.'
+
 export function createMcpServer(): McpServer {
-  const server = new McpServer({
-    name: 'activitypub-mcp',
-    version: '1.2.0',
-  })
+  const server = new McpServer(
+    {
+      name: 'markivaren',
+      version: '1.3.0',
+    },
+    {
+      // Agents choose tools from this text, not from the server name (ADR 0092).
+      instructions: SERVER_INSTRUCTIONS,
+    },
+  )
 
   server.tool(
     'get_actor_posts',

@@ -1,6 +1,6 @@
 {
-  "name": "activitypub-mcp",
-  "version": "1.22.0",
+  "name": "markivaren",
+  "version": "1.23.0",
   "description": "",
   "scripts": {
     "dev": "tsx watch src/index.ts",
