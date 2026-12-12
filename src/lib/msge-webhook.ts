@@ -26,8 +26,12 @@ import { postWebhook } from './webhook-post.js'
  * `teater` is the one topic sent AHEAD of its receiver (ADR 0061): msge.no must add it to
  * its POLLERS registry. Until then each theatre mark costs one logged 4xx and nothing
  * else — no retry, and the page it would feed does not exist yet either.
+ *
+ * `plate` is a vinyl play logged, changed or deleted (ADR 0091). It is its own topic rather
+ * than `lyttar` because `lyttar` wakes every music poller on msge.no, and a side going on
+ * the turntable changes only /lyttar/plater.
  */
-export type MsgeTopic = 'tog' | 'tuben' | 'bok' | 'film' | 'teater' | 'tut' | 'bilete' | 'tankehav' | 'lyttar' | 'poppis'
+export type MsgeTopic = 'tog' | 'tuben' | 'bok' | 'film' | 'teater' | 'tut' | 'bilete' | 'tankehav' | 'lyttar' | 'poppis' | 'plate'
 
 export interface MsgeWebhookTarget {
   url: string

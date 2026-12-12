@@ -6,6 +6,7 @@ import { fetchOwnedRecords, type OwnedRecordsResult } from '../../lib/tekaren.js
 import { and, asc, desc, eq, gte, ilike, lte, or, type SQL } from 'drizzle-orm'
 import { membersOf, setPlayCopy } from '../../lib/vinyl-play-store.js'
 import { countPlays } from '../../lib/vinyl-play-tracks.js'
+import { notifyMsgeDebounced } from '../../lib/msge-webhook.js'
 
 /**
  * Vinyl plays (ADR 0079): which runs of plays were a record on the turntable.
@@ -104,6 +105,8 @@ export async function logVinylPlay(input: LogVinylPlayInput) {
       },
     })
     .returning()
+  // msge.no's /lyttar/plater shows it within seconds, not at its next half-hourly read (ADR 0091).
+  notifyMsgeDebounced('plate')
   return { logged: present(stored) }
 }
 
@@ -117,6 +120,7 @@ export async function deleteVinylPlay(input: z.infer<typeof deleteVinylPlaySchem
   const db = getDb()
   const [gone] = await db.delete(vinylPlays).where(eq(vinylPlays.id, input.id)).returning()
   if (!gone) return { error: `No vinyl play with id ${input.id}` }
+  notifyMsgeDebounced('plate')
   return { deleted: present(gone) }
 }
 
