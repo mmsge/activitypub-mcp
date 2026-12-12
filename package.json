@@ -1,6 +1,6 @@
 {
   "name": "markivaren",
-  "version": "1.21.0",
+  "version": "1.22.0",
   "description": "",
   "scripts": {
     "dev": "tsx watch src/index.ts",

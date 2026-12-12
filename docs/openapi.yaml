@@ -1108,7 +1108,9 @@ paths:
         and when it was played (ADR 0084). A play counts for a record by its
         `tekaren_record_copy_id`, or, without one, by artist and album name
         (`plays_matched_by_name`). `unmatched_plays` are logged plays that match no
-        owned record. `tekaren_error` says why the shelf could not be read; `records`
+        owned record. `plays` counts times on the turntable, so side A then side B of
+        one record is one play; `side_plays` keeps the row count (ADR 0090).
+        `tekaren_error` says why the shelf could not be read; `records`
         is then empty. Nothing private from Tekaren: no price, notes, provenance or loans.
       operationId: getVinylShelfGet
       parameters:
@@ -6530,7 +6532,16 @@ components:
               signed: { type: [boolean, "null"] }
               track_count: { type: integer }
               tracklist_source: { type: [string, "null"] }
-              plays: { type: integer }
+              plays:
+                {
+                  type: integer,
+                  description: "Times on the turntable; side A then side B is one play (ADR 0090).",
+                }
+              side_plays:
+                {
+                  type: integer,
+                  description: "Logged rows behind plays: one per side.",
+                }
               plays_matched_by_name: { type: integer }
               first_played_at: { type: [string, "null"], format: date-time }
               last_played_at: { type: [string, "null"], format: date-time }
@@ -6550,6 +6561,7 @@ components:
             played: { type: integer }
             never_played: { type: integer }
             plays: { type: integer }
+            side_plays: { type: integer }
         unmatched_plays:
           type: array
           items:
@@ -6560,6 +6572,7 @@ components:
               album: { type: string }
               started_at: { type: string, format: date-time }
               tekaren_record_copy_id: { type: [integer, "null"] }
+              side: { type: [string, "null"] }
 
     ScrobbleStatsResponse:
       type: object
