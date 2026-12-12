@@ -235,3 +235,33 @@ export async function fetchNowPlaying(
     },
   }
 }
+
+/**
+ * A track's length in seconds from `track.getInfo`, or null when Last.fm does not know it or
+ * cannot be reached. Used for a vinyl side's timestamps when Tekaren has no length (ADR 0086);
+ * a null falls back to 3:30, so nothing here is worth an error.
+ */
+export async function fetchTrackDurationS(
+  apiKey: string,
+  artist: string,
+  track: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<number | null> {
+  const url = new URL(API_BASE)
+  url.searchParams.set('method', 'track.getInfo')
+  url.searchParams.set('artist', artist)
+  url.searchParams.set('track', track)
+  url.searchParams.set('autocorrect', '1')
+  url.searchParams.set('api_key', apiKey)
+  url.searchParams.set('format', 'json')
+  try {
+    const res = await fetchImpl(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5_000) })
+    if (!res.ok) return null
+    const data = (await res.json()) as AnyObject
+    const ms = Number((data.track as AnyObject | undefined)?.duration)
+    return Number.isFinite(ms) && ms >= 1000 ? Math.round(ms / 1000) : null
+  } catch (e) {
+    logger.warn({ error: e }, 'Last.fm track.getInfo failed')
+    return null
+  }
+}

@@ -16,7 +16,7 @@ import { countPlays } from '../../lib/vinyl-play-tracks.js'
  * call goes through `logVinylPlay` too, so every way in writes the same row.
  */
 
-export const VINYL_SOURCES = ['scrobble_match', 'nfc', 'manual'] as const
+export const VINYL_SOURCES = ['scrobble_match', 'nfc', 'manual', 'chat', 'phone'] as const
 
 /**
  * The link Finale (Android) opens on the album's page. Both values are the Last.fm
@@ -40,7 +40,7 @@ export const logVinylPlayBaseSchema = z.object({
   ended_at: z.string().datetime({ offset: true }).optional()
     .describe('The last thing known about the end, e.g. the start of the last scrobbled track. Omit when unknown.'),
   source: z.enum(VINYL_SOURCES).default('manual')
-    .describe("'scrobble_match' (found afterwards in the scrobbles), 'nfc' (a sleeve tap) or 'manual'."),
+    .describe("'scrobble_match' (found afterwards in the scrobbles), 'nfc' (a sleeve tap), 'manual', or 'chat'/'phone' (a side started with start_vinyl_side, ADR 0086)."),
   side: z.string().trim().regex(/^[A-Z]$/).optional()
     .describe('One side only (A, B, C…). Omit for the whole record.'),
   tekaren_record_copy_id: z.number().int().positive().optional()

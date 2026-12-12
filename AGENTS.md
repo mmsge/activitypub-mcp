@@ -248,6 +248,29 @@ Rules not to "simplify" back:
   means try again later. Treating `auth` as retryable hammers Last.fm with a dead key.
 - **The archive still learns scrobbles from the sync**, never from what the bot sent.
 
+## Vinyl sides
+
+"Started side A of Florescence" in chat, or a tap on the phone page, logs the play as vinyl
+and scrobbles the side's tracks to Last.fm as each ends (ADR 0086). `start_vinyl_side` and
+`POST /vinyl/sides` are one function; `vinyl_side_queue` holds the tracks; the worker ticks
+every 30 s, and only on a box with Last.fm write access.
+
+Rules not to "simplify" back:
+
+- **A track is sent after it ENDS, stamped with when it STARTED.** Last.fm ignores a stamp
+  it thinks is still playing ("too new", code 4). Sending the side at the needle drop loses
+  every track but the first.
+- **The side comes from the printed numbers, never a guess.** An unknown split is a
+  `needs_split` question with a proposal; only Markus's answer (saved in Tekaren with
+  `set_record_tracks`, or `track_positions`) starts the side.
+- **Two matching records is a question, never a pick.**
+- **The duplicate check reads the archive, not Last.fm.** Finale scrobbles at track start
+  (ADR 0030), so by the time a track ends its double is already synced.
+- **The shelf is read fresh here.** The five-minute cache would hide a split saved a moment
+  ago and ask the same question twice.
+- **Play times stay off public pages.** The admin and the authenticated API show them; the
+  public stream must not.
+
 ## Convergence watcher
 
 Two monotonic counters over the same archive — `total_scrobbles` and `total_km` — and an

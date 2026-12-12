@@ -53,6 +53,7 @@ import {
   setVinylPlayCopy,
 } from './tools/vinyl-plays.js'
 import { getVinylShelfSchema, getVinylShelf } from './tools/vinyl-shelf.js'
+import { startVinylSideSchema, startVinylSide } from './tools/vinyl-side.js'
 
 export function createMcpServer(): McpServer {
   const server = new McpServer({
@@ -182,7 +183,7 @@ export function createMcpServer(): McpServer {
 
   server.tool(
     'get_vinyl_plays',
-    "Plays of a record on the turntable, newest first (ADR 0079). Last.fm never says where a scrobble came from, so this is the archive's own record of which plays were vinyl: one row per play with artist and album (Last.fm spellings), started_at, ended_at (the start of the last scrobbled track, or null when unknown), source ('scrobble_match', 'nfc' or 'manual'), side (null for the whole record), tekaren_record_copy_id, note, finale_url (the finale://album link for the record) and scrobble_count (scrobbles of that album inside the play's window, two hours when ended_at is null, plus scrobbles attached to the play whatever their album tag, minus ones excluded from it; a double scrobble within a minute counts once; ADR 0082). include_scrobbles adds each play's scrobbles in play order (track, artist, album tag, played_at, attached, missing). Filter by artist/album (partial), a from/to window on started_at, or source.",
+    "Plays of a record on the turntable, newest first (ADR 0079). Last.fm never says where a scrobble came from, so this is the archive's own record of which plays were vinyl: one row per play with artist and album (Last.fm spellings), started_at, ended_at (the start of the last scrobbled track, or null when unknown), source ('scrobble_match', 'nfc', 'manual', or 'chat'/'phone' for a side started with start_vinyl_side), side (null for the whole record), tekaren_record_copy_id, note, finale_url (the finale://album link for the record) and scrobble_count (scrobbles of that album inside the play's window, two hours when ended_at is null, plus scrobbles attached to the play whatever their album tag, minus ones excluded from it; a double scrobble within a minute counts once; ADR 0082). include_scrobbles adds each play's scrobbles in play order (track, artist, album tag, played_at, attached, missing). Filter by artist/album (partial), a from/to window on started_at, or source.",
     getVinylPlaysSchema.shape,
     async (input) => {
       const result = await getVinylPlays(input as any)
@@ -214,6 +215,20 @@ export function createMcpServer(): McpServer {
         return { content: [{ type: 'text', text: JSON.stringify({ error: parsed.error.issues }, null, 2) }], isError: true }
       }
       const result = await logVinylPlay(parsed.data)
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
+    }
+  )
+
+  server.tool(
+    'start_vinyl_side',
+    "Start a vinyl side: \"started side A of Florescence\" (ADR 0086). WRITES: logs a vinyl play (source 'chat') and queues the side's tracks, which the bot scrobbles to Last.fm one by one as each ends, stamped with when it started, setting Now Playing as it goes. A track already scrobbled within five minutes (Finale, by habit) is skipped. record is matched against the owned Tekaren shelf; omit it for the record started last within two hours. The start defaults to now minus 20 seconds; pass minutes_ago or started_at when Markus says so. Read status: 'queued' (done; tell Markus when the side ends and mention length_note if present), 'ambiguous' (ask which of candidates, call again with tekaren_record_copy_id), 'needs_split' (Tekaren has no side split: ask Markus to confirm the proposal, save it with Tekaren set_record_tracks using tracklist_lines, then call again; or pass track_positions), 'not_found', 'no_such_side', 'no_tracklist', 'no_artist', 'need_record', 'bad_start', 'not_configured', 'tekaren_unavailable'. Only 'queued' wrote anything. preview answers without writing.",
+    startVinylSideSchema.shape,
+    async (input) => {
+      const parsed = startVinylSideSchema.safeParse(input)
+      if (!parsed.success) {
+        return { content: [{ type: 'text', text: JSON.stringify({ error: parsed.error.issues }, null, 2) }], isError: true }
+      }
+      const result = await startVinylSide(parsed.data)
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
     }
   )
