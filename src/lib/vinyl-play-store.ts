@@ -7,6 +7,7 @@ import { scrobbles, vinylPlays, vinylPlayScrobbles } from '../db/schema.js'
 import { fetchOwnedRecords, type OwnedRecordsResult } from './tekaren.js'
 import { isCompilationCredit, matchKey, recordArtistMatches, type OwnedRecord } from './vinyl-candidates.js'
 import type { LogVinylPlayInput } from '../mcp/tools/vinyl-plays.js'
+import { notifyMsgeDebounced } from './msge-webhook.js'
 import {
   NEARBY_MS, OPEN_PLAY_MS, albumRuleWindow, completeness, completenessLabel, countPlays, inAlbumRule,
   playMembers, playSpan, sideTracks, suggestScrobbles,
@@ -340,6 +341,8 @@ export async function setPlayCopy(playId: string, copyId: number | null): Promis
   const done = await getDb().update(vinylPlays).set({ tekarenRecordCopyId: copyId })
     .where(eq(vinylPlays.id, playId)).returning()
   if (!done.length) return { ok: false, message: 'Fann ikkje avspelinga. Ho er kanskje sletta.' }
+  // The copy decides the cover and the shelf count on msge.no (ADR 0091).
+  notifyMsgeDebounced('plate')
   return { ok: true, message: copyId == null ? 'Tok bort Tekaren-id-en.' : `Sette Tekaren #${copyId}.` }
 }
 
@@ -369,6 +372,13 @@ export type MergeChange = { ok: true; playId: string; folded: number; message: s
  * All in one transaction, so a failure changes nothing.
  */
 export async function mergeIntoOnePlay(input: LogVinylPlayInput, playIds: string[]): Promise<MergeChange> {
+  const result = await mergeTransaction(input, playIds)
+  // After the commit, so msge.no never reads the plays half merged (ADR 0091).
+  if (result.ok) notifyMsgeDebounced('plate')
+  return result
+}
+
+async function mergeTransaction(input: LogVinylPlayInput, playIds: string[]): Promise<MergeChange> {
   const db = getDb()
   return db.transaction(async (tx) => {
     const existing = playIds.length ? await tx.select().from(vinylPlays).where(inArray(vinylPlays.id, playIds)) : []

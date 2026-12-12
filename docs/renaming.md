@@ -1,8 +1,8 @@
 # Renaming the service
 
-Runbook for ADR 0091: renaming `activitypub-mcp` to `markivaren`. It lists every place
+Runbook for ADR 0092: renaming `activitypub-mcp` to `markivaren`. It lists every place
 the name lives and the order to change them in. Step 1 is done (the PR stacked on ADR
-0091); steps 2 to 4 are still to do.
+0092); steps 2 to 4 are still to do.
 
 ## Order
 
@@ -69,7 +69,7 @@ Seven of the User-Agents were the same template. They now share `USER_AGENT` fro
 
 ### Leave alone
 
-- **The ADRs.** They are history. 0091 records the rename.
+- **The ADRs.** They are history. 0092 records the rename.
 - **The database** (`activitypub`, `apuser`, `docker-compose.yml`, `.env.example`).
   Invisible, and renaming it needs a migration.
 - **`name: bot`, `/srv/bot`, `bot.skvip.lol`, port 3000.** Already neutral. The Compose
