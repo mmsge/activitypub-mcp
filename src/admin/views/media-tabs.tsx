@@ -309,6 +309,8 @@ const VINYL_SOURCE: Record<string, BadgeDef> = {
   scrobble_match: ['Frå scrobblar', 'blue', 'Funne i etterkant i scrobblane'],
   nfc: ['NFC', 'green', 'Logga med eit trykk på klistremerket'],
   manual: ['For hand', 'grey'],
+  chat: ['Chat', 'green', 'Starta i chat: spora går til Last.fm når dei er spela'],
+  phone: ['Telefon', 'green', 'Starta på telefonsida: spora går til Last.fm når dei er spela'],
 }
 
 const NN_TIME = new Intl.DateTimeFormat('nn-NO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' })

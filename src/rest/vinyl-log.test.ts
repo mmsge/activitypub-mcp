@@ -16,6 +16,15 @@ vi.mock('../mcp/tools/vinyl-plays.js', async () => {
   }
 })
 
+const started: unknown[] = []
+vi.mock('../mcp/tools/vinyl-side.js', async () => {
+  const real = await vi.importActual<typeof import('../mcp/tools/vinyl-side.js')>('../mcp/tools/vinyl-side.js')
+  return {
+    ...real,
+    startVinylSide: async (input: unknown) => { started.push(input); return { status: 'queued' } },
+  }
+})
+
 const { vinylLogRouter } = await import('./vinyl-log.js')
 
 const body = { artist: 'Janove', album: 'Spindelvevriff', started_at: '2026-12-01T15:31:58Z' }
@@ -56,5 +65,36 @@ describe('POST /vinyl/plays', () => {
     const res = await post({ authorization: 'Bearer secret-write-key' }, { artist: 'Janove' })
     expect(res.status).toBe(400)
     expect(logged).toHaveLength(0)
+  })
+})
+
+describe('POST /vinyl/sides', () => {
+  const side = (headers: Record<string, string>, payload: unknown) =>
+    vinylLogRouter.request('/sides', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(payload),
+    })
+  beforeEach(() => { key = 'secret-write-key'; started.length = 0 })
+
+  it('takes the same key as /plays', async () => {
+    key = ''
+    expect((await side({ authorization: 'Bearer x' }, { side: 'A' })).status).toBe(503)
+    key = 'secret-write-key'
+    expect((await side({ authorization: 'Bearer nope' }, { side: 'A' })).status).toBe(401)
+    expect(started).toHaveLength(0)
+  })
+
+  it('starts a side as a phone play unless told otherwise', async () => {
+    const res = await side({ authorization: 'Bearer secret-write-key' }, { tekaren_record_copy_id: 5, side: 'b' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ status: 'queued' })
+    expect(started[0]).toMatchObject({ tekaren_record_copy_id: 5, side: 'B', source: 'phone' })
+  })
+
+  it('refuses a bad side before doing anything', async () => {
+    const res = await side({ authorization: 'Bearer secret-write-key' }, { side: 'Z1' })
+    expect(res.status).toBe(400)
+    expect(started).toHaveLength(0)
   })
 })

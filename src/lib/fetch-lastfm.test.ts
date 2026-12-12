@@ -165,3 +165,19 @@ describe('fetchNowPlaying', () => {
     expect(await fetchNowPlaying('k', 'mvrkws')).toEqual({ ok: false, reason: 'api' })
   })
 })
+
+describe('fetchTrackDurationS', async () => {
+  const { fetchTrackDurationS } = await import('./fetch-lastfm.js')
+  const reply = (body: unknown, status = 200) =>
+    (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch
+
+  it('reads the duration in milliseconds as whole seconds', async () => {
+    expect(await fetchTrackDurationS('k', 'Maisie Peters', 'Florescence', reply({ track: { duration: '204500' } }))).toBe(205)
+  })
+  it('is null for zero, an error or a network failure', async () => {
+    expect(await fetchTrackDurationS('k', 'a', 't', reply({ track: { duration: '0' } }))).toBeNull()
+    expect(await fetchTrackDurationS('k', 'a', 't', reply({ error: 6 }, 404))).toBeNull()
+    const boom = (async () => { throw new Error('x') }) as unknown as typeof fetch
+    expect(await fetchTrackDurationS('k', 'a', 't', boom)).toBeNull()
+  })
+})

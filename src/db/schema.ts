@@ -726,7 +726,8 @@ export const vinylPlays = pgTable('vinyl_plays', {
   albumName: text('album_name').notNull(),
   startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
   endedAt: timestamp('ended_at', { withTimezone: true }),
-  // 'scrobble_match' (found afterwards in the scrobbles), 'nfc' (a sleeve tap) or 'manual'.
+  // 'scrobble_match' (found afterwards in the scrobbles), 'nfc' (a sleeve tap), 'manual',
+  // or a side started from chat ('chat') or the phone page ('phone'), ADR 0086.
   source: text('source').notNull(),
   // Which side, when a play is one side only ('A', 'B', 'C'…). Null means the whole record.
   side: text('side'),
@@ -739,8 +740,51 @@ export const vinylPlays = pgTable('vinyl_plays', {
   index('vinyl_plays_started_idx').on(t.startedAt),
   // Logging the same play twice is an update, never a second play.
   uniqueIndex('vinyl_plays_dedupe_idx').on(t.artistName, t.albumName, t.startedAt),
-  check('vinyl_plays_source_check', sql`${t.source} IN ('scrobble_match', 'nfc', 'manual')`),
+  check('vinyl_plays_source_check', sql`${t.source} IN ('scrobble_match', 'nfc', 'manual', 'chat', 'phone')`),
   check('vinyl_plays_ended_after_started', sql`${t.endedAt} IS NULL OR ${t.endedAt} >= ${t.startedAt}`),
+])
+
+/**
+ * The tracks of a vinyl side waiting to go to Last.fm (ADR 0086).
+ *
+ * One row per track of a side started from chat or the phone page. `started_at` is when the
+ * track starts playing, the side's start plus the lengths before it, and is the timestamp
+ * Last.fm gets. A row is sent once `started_at + duration_s` has passed, because Last.fm
+ * ignores a stamp it thinks is still playing out ("too new"). `status`:
+ *  - 'queued'  waiting, or retrying after a temporary failure
+ *  - 'sent'    Last.fm accepted it
+ *  - 'ignored' Last.fm answered and would not take it (`ignored_code`)
+ *  - 'duplicate' the same track was already scrobbled within five minutes (Finale, by habit)
+ *  - 'dropped' cut by a stop or a flip before it played
+ *  - 'failed'  gave up after too many attempts
+ * Deleting the play deletes its queue, so a play logged by mistake scrobbles nothing more.
+ */
+export const vinylSideQueue = pgTable('vinyl_side_queue', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  playId: uuid('play_id').notNull().references(() => vinylPlays.id, { onDelete: 'cascade' }),
+  // The track's 1-based position on the record (Tekaren's `position`).
+  position: integer('position').notNull(),
+  trackNumber: text('track_number'),
+  artistName: text('artist_name').notNull(),
+  trackName: text('track_name').notNull(),
+  albumName: text('album_name'),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  durationS: integer('duration_s').notNull(),
+  // Where the length came from: 'tekaren', 'lastfm' or 'fallback' (3:30, flagged in the reply).
+  lengthSource: text('length_source').notNull(),
+  status: text('status').notNull().default('queued'),
+  attempts: integer('attempts').notNull().default(0),
+  ignoredCode: integer('ignored_code'),
+  lastError: text('last_error'),
+  nowPlayingAt: timestamp('now_playing_at', { withTimezone: true }),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('vinyl_side_queue_play_position_idx').on(t.playId, t.position),
+  index('vinyl_side_queue_due_idx').on(t.startedAt).where(sql`${t.status} = 'queued'`),
+  check('vinyl_side_queue_status_check', sql`${t.status} IN ('queued', 'sent', 'ignored', 'duplicate', 'dropped', 'failed')`),
+  check('vinyl_side_queue_length_source_check', sql`${t.lengthSource} IN ('tekaren', 'lastfm', 'fallback')`),
+  check('vinyl_side_queue_duration_check', sql`${t.durationS} > 0`),
 ])
 
 // Which scrobbles make up a vinyl play beyond its album rule (ADR 0082). 'attached': a
