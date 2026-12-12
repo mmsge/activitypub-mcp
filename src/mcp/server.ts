@@ -73,7 +73,7 @@ export function createMcpServer(): McpServer {
       version: '1.3.0',
     },
     {
-      // Agents choose tools from this text, not from the server name (ADR 0088).
+      // Agents choose tools from this text, not from the server name (ADR 0089).
       instructions: SERVER_INSTRUCTIONS,
     },
   )
