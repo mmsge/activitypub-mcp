@@ -768,6 +768,8 @@ export const vinylSideQueue = pgTable('vinyl_side_queue', {
   artistName: text('artist_name').notNull(),
   trackName: text('track_name').notNull(),
   albumName: text('album_name'),
+  // The album's own artist when it is not the track's: «Various Artists» on a soundtrack (ADR 0089).
+  albumArtist: text('album_artist'),
   startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
   durationS: integer('duration_s').notNull(),
   // Where the length came from: 'tekaren', 'lastfm' or 'fallback' (3:30, flagged in the reply).

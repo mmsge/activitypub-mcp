@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   sideOf, sidesOf, findRecord, sideTracks, proposeSplit, splitAsTracklist, resolveStart,
-  scheduleSide, scrobbleArtist, ARM_LEAD_S, FALLBACK_LENGTH_S, type SideRecord,
+  scheduleSide, scrobbleArtist, placeArtists, ARM_LEAD_S, FALLBACK_LENGTH_S, type SideRecord,
 } from './vinyl-side.js'
 
 function record(over: Partial<SideRecord> & Pick<SideRecord, 'tracks'>): SideRecord {
@@ -189,5 +189,43 @@ describe('cutPlan', async () => {
   })
   it('works a side backwards from when it ended', () => {
     expect(startFromEnd([200, 180], at(380)).toISOString()).toBe('2026-12-12T14:00:00.000Z')
+  })
+})
+
+describe('placeArtists (ADR 0089)', () => {
+  const lalaland = {
+    record_copy_id: 9, title: 'La La Land: Original Motion Picture Soundtrack', artist: 'Various Artists',
+    album_title: null, format: 'lp', tracks: [],
+  } as unknown as SideRecord
+  const tracks = [
+    { position: 1, number: 'A1', title: 'Another Day of Sun', lengthS: null },
+    { position: 2, number: 'A2', title: 'City of Stars', lengthS: null },
+  ]
+  const row = (artist: string, track: string, album: string | null, plays = 1) =>
+    ({ artist, track, album, plays, lastPlayedAt: new Date('2026-01-01T00:00:00Z') })
+
+  it('matches the album through the same key as the shelf, punctuation and case aside', () => {
+    const placed = placeArtists(lalaland, tracks, [
+      row('La La Land Cast', 'Another Day Of Sun', 'La La Land (Original Motion Picture Soundtrack)'),
+      row('Ryan Gosling & Emma Stone', 'City of Stars', 'La La Land - Original Motion Picture Soundtrack'),
+    ])
+    expect([...placed]).toEqual([[1, 'La La Land Cast'], [2, 'Ryan Gosling & Emma Stone']])
+  })
+
+  it('sums one artist\'s plays across spellings of the title before comparing', () => {
+    const album = 'La La Land (Original Motion Picture Soundtrack)'
+    const placed = placeArtists(lalaland, tracks, [
+      { artist: 'Ryan Gosling', track: 'City of Stars', album, plays: 3, lastPlayedAt: new Date('2026-06-01T00:00:00Z') },
+      { artist: 'Ryan Gosling & Emma Stone', track: 'City Of Stars', album, plays: 2, lastPlayedAt: new Date('2026-01-01T00:00:00Z') },
+      { artist: 'Ryan Gosling & Emma Stone', track: 'City of Stars', album, plays: 2, lastPlayedAt: new Date('2026-02-01T00:00:00Z') },
+    ])
+    expect(placed.get(2)).toBe('Ryan Gosling & Emma Stone')
+  })
+
+  it('places nothing from a scrobble with no album or another album', () => {
+    expect(placeArtists(lalaland, tracks, [
+      row('Ryan Gosling', 'City of Stars', null, 30),
+      row('Someone', 'Another Day of Sun', 'Greatest Hits', 30),
+    ]).size).toBe(0)
   })
 })

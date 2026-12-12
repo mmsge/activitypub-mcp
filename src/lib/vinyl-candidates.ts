@@ -174,7 +174,7 @@ export function recordArtistMatches(scrobbleArtist: string, recordArtist: string
   return isCompilationCredit(recordArtist) || artistMatches(scrobbleArtist, recordArtist)
 }
 
-function recordNames(r: OwnedRecord): string[] {
+export function recordNames(r: OwnedRecord): string[] {
   return [matchKey(r.title), matchKey(r.album_title)].filter(Boolean)
 }
 
