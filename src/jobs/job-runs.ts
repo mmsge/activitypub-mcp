@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, notInArray, sql } from 'drizzle-orm'
 import { getDb } from '../db/client.js'
 import { importRuns } from '../db/schema.js'
 import { config } from '../config.js'
+import { writeCredentialsFrom } from '../lib/lastfm-write.js'
 import { activeRaces } from '../lib/races-config.js'
 import { logger } from '../lib/logger.js'
 
@@ -29,6 +30,10 @@ const always = (ms: number) => () => ms
 
 export const JOBS: JobDef[] = [
   { id: 'delivery', label: 'Levering', intervalMs: always(30_000) },
+  {
+    id: 'vinyl-side-queue', label: 'Vinylsider til Last.fm', gate: 'LASTFM_SHARED_SECRET og LASTFM_SESSION_KEY',
+    intervalMs: () => (writeCredentialsFrom(config) ? 30_000 : null),
+  },
   { id: 'actor-refresh', label: 'Oppfrisk aktørar', intervalMs: always(H) },
   { id: 'scrobbles', label: 'Last.fm og scrobble-kappløp', intervalMs: () => config.LASTFM_SYNC_INTERVAL_SECONDS * 1_000 },
   { id: 'convergence', label: 'Konvergens', intervalMs: () => config.LASTFM_SYNC_INTERVAL_SECONDS * 1_000 },

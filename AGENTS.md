@@ -1,7 +1,7 @@
 # markivaren
 
 **markivaren** (Markus + *arkivaren*) is Markus' personal archive. It was called
-**activitypub-mcp** until ADR 0085, and its claude.ai connector was `Markus_ActivityPub`.
+**activitypub-mcp** until ADR 0088, and its claude.ai connector was `Markus_ActivityPub`.
 The old name is in the ADRs, in the database (`activitypub` / `apuser`) and in
 `src/activitypub/`, which really is the ActivityPub part. Anything else saying
 activitypub-mcp means this service. Renaming runbook: `docs/renaming.md`.
@@ -238,6 +238,50 @@ Rules not to "simplify" back:
   `/api/v1/vinyl-shelf`, ADR 0084). msge.no republishes it, so add nothing private from
   Tekaren to it. `set_vinyl_play_copy` changes only the copy id; do not route it through
   the upsert, which rewrites side, note and end.
+
+## Scrobbling to Last.fm
+
+The bot can write to Last.fm (ADR 0085), for the vinyl side flow only. Three secrets in
+`/srv/bot/.env`, never in git: `LASTFM_API_KEY`, `LASTFM_SHARED_SECRET` and
+`LASTFM_SESSION_KEY`. The session key is minted once with `npm run lastfm-auth` inside the
+container and lasts until the app is revoked on last.fm.
+
+Rules not to "simplify" back:
+
+- **Any one of the three blank means read-only**, and that is the normal unarmed state, not
+  an error. `writeCredentialsFrom` is the only gate.
+- **Nothing in `lastfm-write.ts` throws.** `auth` means stop and tell Markus; `temporary`
+  means try again later. Treating `auth` as retryable hammers Last.fm with a dead key.
+- **The archive still learns scrobbles from the sync**, never from what the bot sent.
+
+## Vinyl sides
+
+"Started side A of Florescence" in chat, or a tap on the phone page, logs the play as vinyl
+and scrobbles the side's tracks to Last.fm as each ends (ADR 0086). `start_vinyl_side` and
+`POST /vinyl/sides` are one function; `vinyl_side_queue` holds the tracks; the worker ticks
+every 30 s, and only on a box with Last.fm write access.
+
+Rules not to "simplify" back:
+
+- **A track is sent after it ENDS, stamped with when it STARTED.** Last.fm ignores a stamp
+  it thinks is still playing ("too new", code 4). Sending the side at the needle drop loses
+  every track but the first.
+- **The side comes from the printed numbers, never a guess.** An unknown split is a
+  `needs_split` question with a proposal; only Markus's answer (saved in Tekaren with
+  `set_record_tracks`, or `track_positions`) starts the side.
+- **Two matching records is a question, never a pick.**
+- **The duplicate check reads the archive, not Last.fm.** Finale scrobbles at track start
+  (ADR 0030), so by the time a track ends its double is already synced.
+- **The shelf is read fresh here.** The five-minute cache would hide a split saved a moment
+  ago and ask the same question twice.
+- **Play times stay off public pages.** The admin and the authenticated API show them; the
+  public stream must not.
+- **One turntable, one side** (ADR 0087). A new start cuts the side still going out where
+  the new one starts; `stop_vinyl_side` cuts it now. The track cut mid-play counts only past
+  half its length or four minutes.
+- **The same side again within two minutes is a double tap**, not a restart. Removing that
+  guard makes a second tap drop the first play's tracks and log a second play.
+- **A finished side that was still going out is only cut**, never queued again.
 
 ## Convergence watcher
 

@@ -2,7 +2,7 @@
 
 [![deployed](https://img.shields.io/endpoint?url=https://utrulla.msge.no/badge/mmsge/activitypub-mcp)](https://bot.skvip.lol)
 
-Markus' personal archive, formerly **activitypub-mcp** (see ADR 0085). It started as a personal ActivityPub actor that follows other accounts, archives their posts in PostgreSQL, and exposes an MCP server so AI agents can query the data.
+Markus' personal archive, formerly **activitypub-mcp** (see ADR 0088). It started as a personal ActivityPub actor that follows other accounts, archives their posts in PostgreSQL, and exposes an MCP server so AI agents can query the data.
 
 Works with **Mastodon**, **BookWyrm**, **Pixelfed**, and **Loops**.
 
@@ -549,6 +549,8 @@ Or add it directly to an `.mcp.json` (project- or user-scoped):
 | `log_vinyl_play` / `delete_vinyl_play` | Writes: record or remove one play of a record on the turntable (ADR 0079). |
 | `get_vinyl_shelf` | "Which of my records have I never played?" (owned Tekaren records with their plays, ADR 0084) |
 | `set_vinyl_play_copy` | Writes: link one play to its Tekaren copy, changing nothing else (ADR 0084). |
+| `start_vinyl_side` | Writes: "started side A of Florescence". Logs the play and scrobbles the side's tracks to Last.fm as each ends (ADR 0086). Starting the next side cuts the last; `finished` sends a side already over (ADR 0087). |
+| `stop_vinyl_side` | Writes: "stop". Drops the rest of the side going out (ADR 0087). |
 | `get_scrobble_timeline` | "Show my listening by month. Which artist owned the summer of 2023?" |
 | `get_pages_timeline` | "How many pages did I read each week this autumn? Which book did I read most of in September?" |
 | `get_journal_entries` | "Show my StoryGraph journal for last week. When did I start Nora?" |

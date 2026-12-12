@@ -372,6 +372,13 @@
       "when": 1786958708008,
       "tag": "0052_vinyl_play_scrobbles",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1786958708009,
+      "tag": "0053_vinyl_side_queue",
+      "breakpoints": true
     }
   ]
 }

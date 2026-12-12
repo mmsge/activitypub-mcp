@@ -1169,7 +1169,11 @@ paths:
         - {
             name: source,
             in: query,
-            schema: { type: string, enum: [scrobble_match, nfc, manual] },
+            schema:
+              {
+                type: string,
+                enum: [scrobble_match, nfc, manual, chat, phone],
+              },
           }
         - {
             name: sort_order,
@@ -1210,7 +1214,11 @@ paths:
                 album: { type: string }
                 from: { type: string, format: date-time }
                 to: { type: string, format: date-time }
-                source: { type: string, enum: [scrobble_match, nfc, manual] }
+                source:
+                  {
+                    type: string,
+                    enum: [scrobble_match, nfc, manual, chat, phone],
+                  }
                 sort_order: { type: string, enum: [asc, desc], default: desc }
                 limit: { type: integer, minimum: 1, maximum: 200, default: 50 }
                 include_scrobbles: { type: boolean, default: false }
@@ -1250,7 +1258,7 @@ paths:
                 source:
                   {
                     type: string,
-                    enum: [scrobble_match, nfc, manual],
+                    enum: [scrobble_match, nfc, manual, chat, phone],
                     default: nfc,
                   }
                 side: { type: string, pattern: "^[A-Z]$" }
@@ -1265,6 +1273,100 @@ paths:
                 type: object
                 properties:
                   logged: { $ref: "#/components/schemas/VinylPlay" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/sides:
+    post:
+      tags: [REST API]
+      summary: Start a vinyl side
+      description: |
+        Start one side of an owned record (ADR 0086), the same call as the MCP tool
+        `start_vinyl_side`, for the phone page and later the NFC stickers. It logs a
+        vinyl play and queues the side's tracks, which the bot scrobbles to Last.fm one
+        by one as each ends, stamped with when it started. Same key as `/vinyl/plays`.
+        `source` defaults to `phone` here.
+
+        Always read `status`: only `queued` (and `preview`) mean the side is set; every
+        other status (`ambiguous`, `needs_split`, `not_found`, `no_such_side`,
+        `no_tracklist`, `no_artist`, `need_record`, `bad_start`, `not_configured`,
+        `tekaren_unavailable`) wrote nothing and carries a `message`. They are 200s,
+        because a question is an answer the caller has to read either way.
+      operationId: startVinylSide
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [side]
+              properties:
+                side: { type: string, pattern: "^[A-Ha-h]$" }
+                tekaren_record_copy_id: { type: integer, minimum: 1 }
+                record:
+                  {
+                    type: string,
+                    description: "A title, or artist and title, matched against the owned shelf.",
+                  }
+                started_at: { type: string, format: date-time }
+                minutes_ago: { type: number, minimum: 0, maximum: 180 }
+                track_positions:
+                  { type: array, items: { type: integer, minimum: 1 } }
+                finished: { type: boolean }
+                finished_minutes_ago: { type: number, minimum: 0, maximum: 180 }
+                preview: { type: boolean }
+                source: { type: string, enum: [chat, phone], default: phone }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+                  message: { type: string }
+                  play_id: { type: string, format: uuid }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/sides/stop:
+    post:
+      tags: [REST API]
+      summary: Stop the vinyl side going out
+      description: |
+        The MCP tool `stop_vinyl_side` (ADR 0087), same key as `/vinyl/plays`. Cuts
+        the side still going out to Last.fm at `at`, `minutes_ago` or now: tracks not
+        started by then are dropped, the track playing then is kept only if it played
+        half its length or four minutes. `status` is `stopped`, `nothing_playing`,
+        `already_over` or `bad_stop`; only `stopped` changed anything.
+      operationId: stopVinylSide
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                play_id: { type: string, format: uuid }
+                at: { type: string, format: date-time }
+                minutes_ago: { type: number, minimum: 0, maximum: 180 }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+                  message: { type: string }
+                  kept: { type: array, items: { type: string } }
+                  dropped: { type: array, items: { type: string } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Disabled" }
@@ -6368,7 +6470,8 @@ components:
         album: { type: string }
         started_at: { type: string, format: date-time }
         ended_at: { type: [string, "null"], format: date-time }
-        source: { type: string, enum: [scrobble_match, nfc, manual] }
+        source:
+          { type: string, enum: [scrobble_match, nfc, manual, chat, phone] }
         side: { type: [string, "null"] }
         tekaren_record_copy_id: { type: [integer, "null"] }
         note: { type: [string, "null"] }
