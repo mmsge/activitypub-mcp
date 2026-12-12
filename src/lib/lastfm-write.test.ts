@@ -80,6 +80,17 @@ describe('scrobbleTracks', () => {
     expect(form.get('api_sig')).toBe(signParams(signed, 'hemmeleg'))
   })
 
+  it('sends the album artist only when given, as on a compilation', async () => {
+    const f = fakeFetch({ scrobbles: { scrobble: [{ ignoredMessage: { code: '0' } }, { ignoredMessage: { code: '0' } }] } })
+    await scrobbleTracks([
+      { artist: 'Justin Hurwitz', track: 'Mia & Sebastian’s Theme', album: 'La La Land', albumArtist: 'Various Artists', startedAt: started },
+      { artist: 'Maisie Peters', track: 'Two', startedAt: started },
+    ], creds, f)
+    const form = sentForm(f)
+    expect(form.get('albumArtist[0]')).toBe('Various Artists')
+    expect(form.has('albumArtist[1]')).toBe(false)
+  })
+
   it('reads a single scrobble answered as an object, not a list', async () => {
     const f = fakeFetch({ scrobbles: { scrobble: { ignoredMessage: { code: '0' } } } })
     const res = await scrobbleTracks([{ artist: 'A', track: 'T', startedAt: started }], creds, f)
@@ -121,6 +132,13 @@ describe('updateNowPlaying', () => {
     expect(form.get('method')).toBe('track.updateNowPlaying')
     expect(form.get('duration')).toBe('180')
     expect(form.get('sk')).toBe('sesjon')
+    expect(form.has('albumArtist')).toBe(false)
+  })
+
+  it('names the album artist on a compilation track', async () => {
+    const f = fakeFetch({ nowplaying: {} })
+    await updateNowPlaying({ artist: 'Justin Hurwitz', track: 'T', album: 'La La Land', albumArtist: 'Various Artists' }, creds, f)
+    expect(sentForm(f).get('albumArtist')).toBe('Various Artists')
   })
 })
 

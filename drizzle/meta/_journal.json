@@ -379,6 +379,13 @@
       "when": 1786958708009,
       "tag": "0053_vinyl_side_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797076838000,
+      "tag": "0054_vinyl_side_album_artist",
+      "breakpoints": true
     }
   ]
 }

@@ -4,10 +4,12 @@ import { fetchOwnedRecords, resetOwnedRecordsCache, type OwnedRecordsResult } fr
 import { fetchTrackDurationS } from '../../lib/fetch-lastfm.js'
 import { writeCredentialsFrom } from '../../lib/lastfm-write.js'
 import { toOsloWallTime } from '../../lib/oslo-time.js'
-import { activeSide, applyCut, lastSideRecord, queueSide, type ActiveSide, type NewQueueRow } from '../../lib/vinyl-side-store.js'
 import {
-  cutPlan, findRecord, resolveStart, scheduleSide, scrobbleArtist, sideTracks, sidesOf, splitAsTracklist,
-  startFromEnd, RECENT_RECORD_MS, type SideRecord, type SideTrack,
+  activeSide, applyCut, archivedTrackArtists, lastSideRecord, queueSide, type ActiveSide, type NewQueueRow,
+} from '../../lib/vinyl-side-store.js'
+import {
+  cutPlan, findRecord, isCompilation, placeArtists, resolveStart, scheduleSide, scrobbleArtist, sideTracks, sidesOf,
+  splitAsTracklist, startFromEnd, RECENT_RECORD_MS, type ArchivedTrackArtist, type SideRecord, type SideTrack,
 } from '../../lib/vinyl-side.js'
 import { logVinylPlay, type LogVinylPlayInput } from './vinyl-plays.js'
 
@@ -37,6 +39,11 @@ export const startVinylSideSchema = z.object({
     .describe('How long ago the side started, if Markus said so ("ten minutes ago"). Omit both for now, minus 20 seconds for the arm.'),
   track_positions: z.array(z.number().int().positive()).min(1).max(40).optional()
     .describe('The record positions (1-based, from a needs_split answer) on this side, in order, when Markus has just confirmed a split. Prefer saving the split to Tekaren first.'),
+  track_artists: z.array(z.object({
+    position: z.number().int().positive(),
+    artist: z.string().trim().min(1).max(300),
+  })).min(1).max(40).optional()
+    .describe('Only for a compilation («Various Artists»), after a needs_artists answer: the artist of each track the archive could not place, by record position, as Markus named them. Spell them the way Last.fm does.'),
   finished: z.boolean().optional()
     .describe('The side is already over ("just finished side A"): it is stamped backwards from when it ended, and every track goes out at once.'),
   finished_minutes_ago: z.number().min(0).max(180).optional()
@@ -70,6 +77,7 @@ export interface StartVinylSideDeps {
   canWrite?: () => boolean
   active?: (playId?: string) => Promise<ActiveSide | null>
   cut?: typeof applyCut
+  archive?: (titles: string[]) => Promise<ArchivedTrackArtist[]>
 }
 
 function recordSummary(r: SideRecord) {
@@ -89,12 +97,13 @@ function clock(d: Date): string {
 
 async function lengthsFor(
   tracks: SideTrack[],
-  artist: string,
+  artistOf: (t: SideTrack) => string | null,
   trackLength: (artist: string, track: string) => Promise<number | null>,
 ): Promise<Map<number, number>> {
   const out = new Map<number, number>()
   for (const t of tracks) {
-    if (t.lengthS) continue
+    const artist = artistOf(t)
+    if (t.lengthS || !artist) continue
     const len = await trackLength(artist, t.title)
     if (len) out.set(t.position, len)
   }
@@ -112,6 +121,7 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
   const lastRecord = deps.lastRecord ?? lastSideRecord
   const active = deps.active ?? activeSide
   const cut = deps.cut ?? applyCut
+  const archive = deps.archive ?? archivedTrackArtists
 
   if (!input.preview && !canWrite()) {
     return {
@@ -157,20 +167,25 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
     }
   }
 
+  // Who each track is by: the sleeve's artist, or on a compilation each track's own (ADR 0089).
+  const compilation = isCompilation(record)
   const artist = scrobbleArtist(record)
-  if (!artist) {
+  if (!artist && !compilation) {
     return {
       status: 'no_artist',
       record: recordSummary(record),
-      message: 'The record has no single artist (a compilation), so its tracks cannot be scrobbled under one. Nothing was logged.',
+      message: 'Tekaren has no artist for this record, so its tracks cannot be scrobbled. Add one in Tekaren. Nothing was logged.',
     }
   }
+  const all = record.tracks.map((t, i) => ({ position: t.position ?? i + 1, number: t.number, title: t.title, lengthS: t.length_s ?? null }))
+  const given = new Map((input.track_artists ?? []).map((g) => [g.position, g.artist]))
+  const placed = compilation ? placeArtists(record, all, await archive(all.map((t) => t.title))) : new Map<number, string>()
+  const artistOf = (t: SideTrack): string | null => artist ?? given.get(t.position) ?? placed.get(t.position) ?? null
 
   // Which tracks.
   let side = sideTracks(record, input.side, input.track_positions)
   if (side.kind === 'needs_split') {
-    const all = record.tracks.map((t, i) => ({ position: t.position ?? i + 1, number: t.number, title: t.title, lengthS: t.length_s ?? null }))
-    side = sideTracks(record, input.side, undefined, await lengthsFor(all, artist, trackLength))
+    side = sideTracks(record, input.side, undefined, await lengthsFor(all, artistOf, trackLength))
   }
   if (side.kind === 'no_tracklist') {
     return { status: 'no_tracklist', record: recordSummary(record), message: 'Tekaren has no tracklist for this record. Pin its pressing or type the sleeve in with Tekaren set_record_tracks.' }
@@ -193,8 +208,21 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
     }
   }
 
+  // A compilation track the archive has never seen on this album is a question, never a guess.
+  const unplaced = side.tracks.filter((t) => !artistOf(t))
+  if (unplaced.length > 0) {
+    return {
+      status: 'needs_artists',
+      record: recordSummary(record),
+      side: input.side,
+      message: `${record.title} is a compilation, and the archive has never scrobbled ${unplaced.length === 1 ? 'this track' : 'these tracks'} on that album, so the artist is not known. Ask Markus who ${unplaced.length === 1 ? 'it is' : 'they are'} by, then call again with track_artists (and the same track_positions, if any). Nothing was logged.`,
+      unplaced: unplaced.map((t) => ({ position: t.position, number: t.number, title: t.title })),
+      placed: side.tracks.filter((t) => artistOf(t)).map((t) => ({ position: t.position, title: t.title, artist: artistOf(t) })),
+    }
+  }
+
   // When.
-  const lengths = await lengthsFor(side.tracks, artist, trackLength)
+  const lengths = await lengthsFor(side.tracks, artistOf, trackLength)
   let startedAt = start.startedAt
   if (endedAt) {
     startedAt = startFromEnd(scheduleSide(side.tracks, endedAt, lengths).map((t) => t.durationS), endedAt)
@@ -216,6 +244,7 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
     ends_local: clock(endsAt),
     tracks: scheduled.map((t) => ({
       position: t.position, number: t.number, title: t.title,
+      ...(compilation ? { artist: artistOf(t) } : {}),
       starts_at: t.startedAt.toISOString(), starts_local: clock(t.startedAt),
       length_s: t.durationS, length_source: t.lengthSource,
     })),
@@ -244,11 +273,12 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
   }
 
   const { logged } = await logPlay({
-    artist, album, started_at: startedAt.toISOString(), source: input.source,
+    artist: artist ?? record.artist!.trim(), album, started_at: startedAt.toISOString(), source: input.source,
     side: input.side, tekaren_record_copy_id: record.record_copy_id,
   })
   const queued = await queue(logged.id, scheduled.map((t) => ({
-    position: t.position, trackNumber: t.number, artistName: artist, trackName: t.title, albumName: album,
+    position: t.position, trackNumber: t.number, artistName: artistOf(t)!, trackName: t.title, albumName: album,
+    albumArtist: compilation ? record.artist!.trim() : null,
     startedAt: t.startedAt, durationS: t.durationS, lengthSource: t.lengthSource,
   })))
   return {

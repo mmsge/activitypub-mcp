@@ -17,6 +17,17 @@ export interface PlateNow {
   endsLocal: string
 }
 
+/** A compilation side the archive could not fully place: who is each unknown track by (ADR 0089). */
+export interface PlateArtistsQuestion {
+  copyId: number
+  title: string
+  side: string
+  /** The confirmed split, carried through, or '' for Tekaren's own. */
+  positions: string
+  unplaced: { position: number; number: string | null; title: string }[]
+  placed: { position: number; title: string; artist: string }[]
+}
+
 export interface PlateProposal {
   copyId: number
   title: string
@@ -82,6 +93,7 @@ export function noticeFor(a: Answer): string {
     case 'no_such_side': return `Plata har ikkje den sida. ${a.message ?? ''}`.trim()
     case 'tekaren_unavailable': return `Fekk ikkje lese hylla i Tekaren: ${a.message ?? ''}`.trim()
     case 'not_found': return 'Fann ikkje plata på hylla.'
+    case 'needs_artists': return 'Arkivet veit ikkje kven nokre av spora er med. Ingenting er logga.'
     default: return a.message ?? `Uventa svar: ${a.status}`
   }
 }
@@ -101,4 +113,30 @@ export function proposalFrom(a: Answer, side: string): PlateProposal | null {
     side,
     tracks: positions.map((p) => ({ position: p, title: byPos.get(p) ?? `Spor ${p}` })),
   }
+}
+
+/** The artist question as the page shows it, from a `needs_artists` answer. */
+export function artistsFrom(a: Answer, positions: number[] | undefined): PlateArtistsQuestion | null {
+  if (a.status !== 'needs_artists') return null
+  const record = a.record as { tekaren_record_copy_id: number; title: string }
+  return {
+    copyId: record.tekaren_record_copy_id,
+    title: record.title,
+    side: String(a.side),
+    positions: positions?.join(',') ?? '',
+    unplaced: a.unplaced as PlateArtistsQuestion['unplaced'],
+    placed: a.placed as PlateArtistsQuestion['placed'],
+  }
+}
+
+/** `artist_3=Justin Hurwitz` fields from the artist form, blanks left out. */
+export function parseTrackArtists(body: Record<string, unknown>): { position: number; artist: string }[] | undefined {
+  const out: { position: number; artist: string }[] = []
+  for (const [k, v] of Object.entries(body)) {
+    const m = /^artist_(\d{1,2})$/.exec(k)
+    if (!m || typeof v !== 'string') continue
+    const artist = v.trim().slice(0, 300)
+    if (artist) out.push({ position: Number(m[1]), artist })
+  }
+  return out.length ? out.sort((a, b) => a.position - b.position) : undefined
 }
