@@ -24,6 +24,8 @@ import { syncLinkedinPosts } from './sync-linkedin-posts.js'
 import { syncStorygraph } from './sync-storygraph.js'
 import { classifyYoutubeShorts } from './classify-youtube-shorts.js'
 import { walkThreads } from './walk-threads.js'
+import { runVinylSideQueue } from './vinyl-side-queue.js'
+import { writeCredentialsFrom } from '../lib/lastfm-write.js'
 import { config } from '../config.js'
 import { activeRaces } from '../lib/races-config.js'
 import { logger } from '../lib/logger.js'
@@ -36,6 +38,14 @@ export function startScheduler(): void {
   setInterval(async () => {
     await runJob('delivery', 'Delivery worker error', () => runDeliveryWorker())
   }, 30_000)
+
+  // Vinyl side queue (ADR 0086) — every 30 seconds, and only on a box with Last.fm write
+  // access: without it nothing can be queued, so there is nothing to tick for.
+  if (writeCredentialsFrom(config)) {
+    setInterval(async () => {
+      await runJob('vinyl-side-queue', 'Vinyl side queue error', () => runVinylSideQueue())
+    }, 30_000)
+  }
 
   // Actor refresh — every hour
   setInterval(async () => {

@@ -1,6 +1,6 @@
 {
   "name": "activitypub-mcp",
-  "version": "1.15.0",
+  "version": "1.18.0",
   "description": "",
   "scripts": {
     "dev": "tsx watch src/index.ts",
@@ -20,6 +20,7 @@
     "sync-bookwyrm-shelves": "tsx scripts/sync-bookwyrm-shelves.ts",
     "sync-linkedin": "tsx scripts/sync-linkedin.ts",
     "sync-storygraph": "tsx scripts/sync-storygraph.ts",
+    "lastfm-auth": "tsx scripts/lastfm-auth.ts",
     "probe-linkedin": "tsx scripts/probe-linkedin-snapshot.ts",
     "visibility-audit": "tsx scripts/visibility-audit.ts",
     "scrobble-audit": "tsx scripts/scrobble-audit.ts",
