@@ -42,6 +42,12 @@ const schema = z.object({
   TEKAREN_READ_KEY: z.string().default(''),
   LASTFM_API_KEY: z.string().default(''),
   LASTFM_USERNAME: z.string().default(''),
+  // Last.fm WRITE access (ADR 0085), for scrobbling a vinyl side. The shared secret comes
+  // with the API key at last.fm/api/accounts; the session key is minted once by
+  // `npm run lastfm-auth` and lasts until the app is revoked. Both are secrets and live
+  // only in /srv/bot/.env. Either empty leaves the bot read-only, as it always was.
+  LASTFM_SHARED_SECRET: z.string().default(''),
+  LASTFM_SESSION_KEY: z.string().default(''),
   // How often to poll Last.fm for new scrobbles, in seconds. Each incremental
   // sync is a single lightweight API call, so this can run frequently; the floor
   // of 15s keeps us well within Last.fm's rate limits.
