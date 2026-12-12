@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm'
 import { getDb } from '../db/client.js'
 import { vinylPlays, vinylSideQueue } from '../db/schema.js'
+import type { ArchivedTrackArtist } from './vinyl-side.js'
 
 /**
  * The database side of the vinyl side queue (ADR 0086), kept apart from the worker so the
@@ -16,6 +17,7 @@ export interface QueueRow {
   artistName: string
   trackName: string
   albumName: string | null
+  albumArtist?: string | null
   startedAt: Date
   durationS: number
   attempts: number
@@ -37,6 +39,8 @@ export interface NewQueueRow {
   artistName: string
   trackName: string
   albumName: string | null
+  /** Set only when it differs from the track's artist: a compilation (ADR 0089). */
+  albumArtist?: string | null
   startedAt: Date
   durationS: number
   lengthSource: 'tekaren' | 'lastfm' | 'fallback'
@@ -64,6 +68,7 @@ const columns = {
   artistName: vinylSideQueue.artistName,
   trackName: vinylSideQueue.trackName,
   albumName: vinylSideQueue.albumName,
+  albumArtist: vinylSideQueue.albumArtist,
   startedAt: vinylSideQueue.startedAt,
   durationS: vinylSideQueue.durationS,
   attempts: vinylSideQueue.attempts,
@@ -194,4 +199,23 @@ export async function applyCut(actions: { id: string; action: 'drop' | 'shorten'
     await db.update(vinylSideQueue).set(set)
       .where(and(eq(vinylSideQueue.id, a.id), eq(vinylSideQueue.status, 'queued')))
   }
+}
+
+/**
+ * How the archive filed these track titles: each artist, track and album spelling with its
+ * play count and latest play (ADR 0089). Read once per compilation side, on a start, never
+ * on the worker's tick, so the case-folded match is allowed its scan. `placeArtists` keeps
+ * only rows on the record's own album.
+ */
+export async function archivedTrackArtists(titles: string[]): Promise<ArchivedTrackArtist[]> {
+  const wanted = [...new Set(titles.map((t) => t.toLowerCase()))]
+  if (wanted.length === 0) return []
+  const res = await getDb().execute(sql`
+    SELECT artist_name AS artist, track_name AS track, album_name AS album,
+           count(*)::int AS plays, max(played_at) AS last_played_at
+    FROM scrobbles
+    WHERE lower(track_name) IN (${sql.join(wanted.map((t) => sql`${t}`), sql`, `)})
+    GROUP BY artist_name, track_name, album_name`)
+  return (res as unknown as { artist: string; track: string; album: string | null; plays: number; last_played_at: string | Date }[])
+    .map((r) => ({ artist: r.artist, track: r.track, album: r.album, plays: Number(r.plays), lastPlayedAt: new Date(r.last_played_at) }))
 }

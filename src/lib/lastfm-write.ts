@@ -120,6 +120,8 @@ export interface ScrobbleInput {
   artist: string
   track: string
   album?: string | null
+  /** The album's own artist when it is not the track's: «Various Artists» on a soundtrack. */
+  albumArtist?: string | null
   /** When the track STARTED playing. Last.fm ignores a stamp in the future. */
   startedAt: Date
   durationS?: number | null
@@ -161,6 +163,7 @@ export async function scrobbleTracks(
     params[`track[${i}]`] = t.track
     params[`timestamp[${i}]`] = String(Math.floor(t.startedAt.getTime() / 1000))
     if (t.album) params[`album[${i}]`] = t.album
+    if (t.albumArtist) params[`albumArtist[${i}]`] = t.albumArtist
     if (t.durationS && t.durationS > 0) params[`duration[${i}]`] = String(Math.round(t.durationS))
     params[`chosenByUser[${i}]`] = '1'
   })
@@ -191,12 +194,13 @@ export async function scrobbleTracks(
  * duration, and a failure here costs a live display and nothing else.
  */
 export async function updateNowPlaying(
-  track: { artist: string; track: string; album?: string | null; durationS?: number | null },
+  track: { artist: string; track: string; album?: string | null; albumArtist?: string | null; durationS?: number | null },
   creds: LastfmWriteCredentials,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: true } | LastfmWriteFailure> {
   const params: Record<string, string> = { artist: track.artist, track: track.track }
   if (track.album) params.album = track.album
+  if (track.albumArtist) params.albumArtist = track.albumArtist
   if (track.durationS && track.durationS > 0) params.duration = String(Math.round(track.durationS))
   const res = await signedCall('track.updateNowPlaying', params, creds, fetchImpl)
   return res.ok ? { ok: true } : res

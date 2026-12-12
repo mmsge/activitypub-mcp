@@ -3,7 +3,7 @@ import type { FC } from 'hono/jsx'
 import { Layout } from './layout.js'
 import { Section, Row } from './kit.js'
 import type { SideRecord } from '../../lib/vinyl-side.js'
-import type { PlateNow, PlateProposal } from '../plate-admin.js'
+import type { PlateArtistsQuestion, PlateNow, PlateProposal } from '../plate-admin.js'
 
 // The phone page for the turntable (ADR 0088): tap the side you put on. Server-rendered
 // forms only, so it works the same on a phone with nothing but a browser.
@@ -15,6 +15,7 @@ export interface PlatePageProps {
   canWrite: boolean
   playing: PlateNow | null
   proposal: PlateProposal | null
+  artists?: PlateArtistsQuestion | null
   notice?: string
 }
 
@@ -73,6 +74,29 @@ export const PlatePage: FC<PlatePageProps> = (p) => (
         </Section>
       )}
 
+      {p.artists && (
+        <Section title={`Kven er på side ${p.artists.side}?`}>
+          <form method="post" action="/admin/plate/side" class="plate-proposal">
+            <p>{p.artists.title} er ei samleplate, og arkivet har aldri scrobbla {p.artists.unplaced.length === 1 ? 'dette sporet' : 'desse spora'} frå henne. Skriv artisten slik Last.fm stavar han.</p>
+            <input type="hidden" name="copy" value={String(p.artists.copyId)} />
+            <input type="hidden" name="side" value={p.artists.side} />
+            <input type="hidden" name="positions" value={p.artists.positions} />
+            {p.artists.unplaced.map((t) => (
+              <label class="plate-artist">
+                <span>{t.number ?? t.position}. {t.title}</span>
+                <input type="text" name={`artist_${t.position}`} required autocapitalize="words" spellcheck={false} placeholder="Artist" />
+              </label>
+            ))}
+            {p.artists.placed.length > 0 && (
+              <ul class="plate-placed">
+                {p.artists.placed.map((t) => <li>{t.title}: {t.artist}</li>)}
+              </ul>
+            )}
+            <button type="submit" class="btn-primary plate-confirm">Start side {p.artists.side}</button>
+          </form>
+        </Section>
+      )}
+
       <form method="get" action="/admin/plate" class="plate-search">
         <input type="search" name="q" value={p.q} placeholder="Søk etter plate" autocapitalize="off" spellcheck={false} />
         <button type="submit" class="btn-ghost">Søk</button>
@@ -122,4 +146,8 @@ const PLATE_CSS = `
 .plate-proposal ol { margin: 0; padding-left: 28px; color: var(--ink); }
 .plate-confirm { width: 100%; }
 .plate-hint { color: var(--muted); font-size: 13px; }
+.plate-artist { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.plate-artist input { height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong);
+  background: var(--input); color: var(--ink); font-size: 16px; }
+.plate-placed { margin: 0; padding-left: 20px; color: var(--muted); font-size: 13px; }
 `

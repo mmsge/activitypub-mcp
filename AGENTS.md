@@ -276,6 +276,9 @@ Rules not to "simplify" back:
 - **The same side again within two minutes is a double tap**, not a restart. Removing that
   guard makes a second tap drop the first play's tracks and log a second play.
 - **A finished side that was still going out is only cut**, never queued again.
+- **A compilation's artists come from the archive, on its own album only** (ADR 0089). A
+  track title matched without the album would take any artist's song of that name. A track
+  the archive cannot place is `needs_artists`, a question; never guess it and never skip it.
 - **The phone page is `/admin/plate`, behind the admin session** (ADR 0088). It calls the
   tool functions in the process; it never holds `VINYL_LOG_KEY` or sends a token from the
   browser.

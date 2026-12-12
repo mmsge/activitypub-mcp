@@ -63,7 +63,7 @@ import { vinylFormToInput, finderReturn, mergeSelection } from './vinyl-admin.js
 import { logVinylPlay, deleteVinylPlay, deleteVinylPlaySchema } from '../mcp/tools/vinyl-plays.js'
 import { acceptSuggestionsInside, attachScrobbles, detachScrobble, includeScrobble, mergeIntoOnePlay, setPlayCopy } from '../lib/vinyl-play-store.js'
 import { PlatePage } from './views/plate.js'
-import { filterRecords, noticeFor, parsePositions, plateNow, proposalFrom } from './plate-admin.js'
+import { artistsFrom, filterRecords, noticeFor, parsePositions, parseTrackArtists, plateNow, proposalFrom } from './plate-admin.js'
 import { startVinylSide, startVinylSideSchema, stopVinylSide } from '../mcp/tools/vinyl-side.js'
 import { activeSide } from '../lib/vinyl-side-store.js'
 import { fetchOwnedRecords } from '../lib/tekaren.js'
@@ -235,6 +235,16 @@ app.get('/plate', async (c) => {
     }))
     proposal = proposalFrom(preview as { status: string }, side.data)
   }
+  // A compilation track the archive could not place (ADR 0089): ask who it is by.
+  let artists = null
+  const artistar = Number(c.req.query('artistar'))
+  if (Number.isInteger(artistar) && artistar > 0 && side.success) {
+    const positions = parsePositions(c.req.query('spor'))
+    const preview = await startVinylSide(startVinylSideSchema.parse({
+      tekaren_record_copy_id: artistar, side: side.data, track_positions: positions, preview: true, source: 'phone',
+    }))
+    artists = artistsFrom(preview as { status: string }, positions)
+  }
   return c.html(<PlatePage
     records={filterRecords(shelf.records as SideRecord[], q)}
     q={q}
@@ -242,6 +252,7 @@ app.get('/plate', async (c) => {
     canWrite={writeCredentialsFrom(config) !== null}
     playing={plateNow(active, new Date())}
     proposal={proposal}
+    artists={artists}
     notice={c.req.query('notice')}
   />)
 })
@@ -252,6 +263,7 @@ app.post('/plate/side', bodyLimit({ maxSize: 4 * 1024 }), async (c) => {
     tekaren_record_copy_id: Number(body['copy']),
     side: typeof body['side'] === 'string' ? body['side'] : '',
     track_positions: parsePositions(body['positions']),
+    track_artists: parseTrackArtists(body),
     source: 'phone',
   })
   if (!parsed.success) return plateBack(c, 'Mangla plate eller side.')
@@ -259,6 +271,10 @@ app.post('/plate/side', bodyLimit({ maxSize: 4 * 1024 }), async (c) => {
     const answer = await startVinylSide(parsed.data) as { status: string }
     if (answer.status === 'needs_split') {
       return c.redirect(`/admin/plate?forslag=${parsed.data.tekaren_record_copy_id}&side=${parsed.data.side}`)
+    }
+    if (answer.status === 'needs_artists') {
+      const spor = parsed.data.track_positions ? `&spor=${parsed.data.track_positions.join(',')}` : ''
+      return c.redirect(`/admin/plate?artistar=${parsed.data.tekaren_record_copy_id}&side=${parsed.data.side}${spor}`)
     }
     return plateBack(c, noticeFor(answer))
   } catch (e) {

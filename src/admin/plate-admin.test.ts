@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterRecords, noticeFor, parsePositions, plateNow, proposalFrom } from './plate-admin.js'
+import { artistsFrom, filterRecords, noticeFor, parsePositions, parseTrackArtists, plateNow, proposalFrom } from './plate-admin.js'
 import type { ActiveSide } from '../lib/vinyl-side-store.js'
 import type { SideRecord } from '../lib/vinyl-side.js'
 
@@ -123,5 +123,33 @@ describe('proposalFrom', () => {
   it('is nothing for another answer or a side the proposal lacks', () => {
     expect(proposalFrom({ status: 'queued' }, 'A')).toBeNull()
     expect(proposalFrom(answer, 'C')).toBeNull()
+  })
+})
+
+describe('the compilation artist question (ADR 0089)', () => {
+  const answer = {
+    status: 'needs_artists', side: 'A',
+    record: { tekaren_record_copy_id: 9, title: 'La La Land' },
+    unplaced: [{ position: 2, number: 'A2', title: 'Someone in the Crowd' }],
+    placed: [{ position: 1, title: 'Another Day of Sun', artist: 'La La Land Cast' }],
+  }
+
+  it('carries the confirmed split through to the form', () => {
+    expect(artistsFrom(answer, [1, 2])).toEqual({
+      copyId: 9, title: 'La La Land', side: 'A', positions: '1,2',
+      unplaced: answer.unplaced, placed: answer.placed,
+    })
+    expect(artistsFrom(answer, undefined)?.positions).toBe('')
+    expect(artistsFrom({ status: 'queued' }, undefined)).toBeNull()
+  })
+
+  it('reads the artist fields by position, leaving blanks and other fields out', () => {
+    expect(parseTrackArtists({ copy: '9', artist_3: ' Justin Hurwitz ', artist_2: 'Emma Stone', artist_4: '  ', artist_x: 'no' }))
+      .toEqual([{ position: 2, artist: 'Emma Stone' }, { position: 3, artist: 'Justin Hurwitz' }])
+    expect(parseTrackArtists({ copy: '9' })).toBeUndefined()
+  })
+
+  it('has a line for the answer', () => {
+    expect(noticeFor({ status: 'needs_artists' })).toMatch(/Ingenting er logga/)
   })
 })

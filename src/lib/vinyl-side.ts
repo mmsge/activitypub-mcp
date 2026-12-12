@@ -1,4 +1,4 @@
-import { isCompilationCredit, matchKey, type OwnedRecord } from './vinyl-candidates.js'
+import { isCompilationCredit, matchKey, recordNames, type OwnedRecord } from './vinyl-candidates.js'
 
 /**
  * A vinyl side, from "started side A of Florescence" to the tracks Last.fm gets (ADR 0086).
@@ -229,6 +229,58 @@ export function scheduleSide(
     t += durationS * 1000
     return scheduled
   })
+}
+
+// ---- Compilations (ADR 0089) ---------------------------------------------------------
+
+/** A compilation record: «Various Artists» on the sleeve, each track by its own artist. */
+export function isCompilation(record: SideRecord): boolean {
+  return isCompilationCredit(record.artist)
+}
+
+/** One artist, track and album as the archive holds them, with how often and how lately. */
+export interface ArchivedTrackArtist {
+  artist: string
+  track: string
+  album: string | null
+  plays: number
+  lastPlayedAt: Date
+}
+
+/**
+ * Each track's artist on a compilation, from how Last.fm filed the same track on the same
+ * album in the archive. Only a scrobble on the record's own album counts: on a title alone,
+ * any artist's song of that name would match (the ADR 0084 guard). The most played spelling
+ * wins, then the most recent. A track the archive has never seen on this album is left out,
+ * and the caller asks; nothing is guessed.
+ */
+export function placeArtists(record: SideRecord, tracks: SideTrack[], archive: ArchivedTrackArtist[]): Map<number, string> {
+  const albums = new Set(recordNames(record))
+  // Plays are summed per artist across the spellings of a title and an album ("City Of Stars",
+  // "City of Stars"), so one artist's plays are not split and outvoted.
+  const tally = new Map<string, Map<string, { plays: number; last: Date }>>()
+  for (const row of archive) {
+    if (!albums.has(matchKey(row.album))) continue
+    const key = matchKey(row.track)
+    const byArtist = tally.get(key) ?? new Map<string, { plays: number; last: Date }>()
+    const t = byArtist.get(row.artist) ?? { plays: 0, last: new Date(0) }
+    byArtist.set(row.artist, { plays: t.plays + row.plays, last: row.lastPlayedAt > t.last ? row.lastPlayedAt : t.last })
+    tally.set(key, byArtist)
+  }
+  const best = new Map<string, { artist: string }>()
+  for (const [key, byArtist] of tally) {
+    let pick: { artist: string; plays: number; last: Date } | null = null
+    for (const [artist, t] of byArtist) {
+      if (!pick || t.plays > pick.plays || (t.plays === pick.plays && t.last > pick.last)) pick = { artist, ...t }
+    }
+    if (pick) best.set(key, pick)
+  }
+  const out = new Map<number, string>()
+  for (const t of tracks) {
+    const hit = best.get(matchKey(t.title))
+    if (hit) out.set(t.position, hit.artist)
+  }
+  return out
 }
 
 /** The artist to scrobble a record's tracks under, or null when the sleeve has no single one. */

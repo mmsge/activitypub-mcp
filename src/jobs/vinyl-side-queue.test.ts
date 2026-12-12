@@ -76,6 +76,15 @@ describe('runVinylSideQueue', () => {
     expect(store.rows[2].nowPlayingAt).toEqual(new Date(T0 + 400_000))
   })
 
+  it('carries a compilation\'s album artist to the scrobble and to Now Playing', async () => {
+    const va = { artistName: 'Justin Hurwitz', albumName: 'La La Land', albumArtist: 'Various Artists' }
+    const store = memoryStore([row(1, 0, 60, va), row(2, 60, 300, va)])
+    const f = fakes()
+    await runVinylSideQueue({ now: new Date(T0 + 90_000), creds, store, ...f })
+    expect(f.scrobble.mock.calls[0][0][0]).toMatchObject({ artist: 'Justin Hurwitz', albumArtist: 'Various Artists' })
+    expect(f.nowPlaying.mock.calls[0][0]).toMatchObject({ albumArtist: 'Various Artists' })
+  })
+
   it('sets Now Playing once per track, not every tick', async () => {
     const store = memoryStore([row(1, 0, 200)])
     const f = fakes()
