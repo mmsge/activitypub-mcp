@@ -50,7 +50,9 @@ export async function syncScrobbles(): Promise<void> {
   // Incremental syncs fetch strictly-newer scrobbles; full backfill omits `from`.
   const from = cursor != null ? cursor + 1 : undefined
 
-  logger.info(
+  // Debug, not info: this runs every LASTFM_SYNC_INTERVAL_SECONDS (60 s by default) and
+  // a start line per tick was about 60 000 rows a month in the box's log store.
+  logger.debug(
     { username: LASTFM_USERNAME, mode: cursor != null ? 'incremental' : 'backfill', from },
     'Starting scrobble sync',
   )
@@ -82,7 +84,10 @@ export async function syncScrobbles(): Promise<void> {
     page++
   } while (page <= totalPages && page <= MAX_PAGES)
 
-  logger.info(
+  // Info only when the sync actually wrote something. An empty tick is the normal case
+  // and says nothing worth keeping, so it goes to debug with the start line.
+  const level = inserted > 0 ? 'info' : 'debug'
+  logger[level](
     { fetched, inserted, skipped: fetched - inserted, pages: Math.min(totalPages, MAX_PAGES) },
     'Scrobble sync complete',
   )
