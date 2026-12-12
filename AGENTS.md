@@ -233,6 +233,21 @@ Rules not to "simplify" back:
   Tekaren to it. `set_vinyl_play_copy` changes only the copy id; do not route it through
   the upsert, which rewrites side, note and end.
 
+## Scrobbling to Last.fm
+
+The bot can write to Last.fm (ADR 0085), for the vinyl side flow only. Three secrets in
+`/srv/bot/.env`, never in git: `LASTFM_API_KEY`, `LASTFM_SHARED_SECRET` and
+`LASTFM_SESSION_KEY`. The session key is minted once with `npm run lastfm-auth` inside the
+container and lasts until the app is revoked on last.fm.
+
+Rules not to "simplify" back:
+
+- **Any one of the three blank means read-only**, and that is the normal unarmed state, not
+  an error. `writeCredentialsFrom` is the only gate.
+- **Nothing in `lastfm-write.ts` throws.** `auth` means stop and tell Markus; `temporary`
+  means try again later. Treating `auth` as retryable hammers Last.fm with a dead key.
+- **The archive still learns scrobbles from the sync**, never from what the bot sent.
+
 ## Convergence watcher
 
 Two monotonic counters over the same archive — `total_scrobbles` and `total_km` — and an
