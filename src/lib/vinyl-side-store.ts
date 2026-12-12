@@ -149,3 +149,49 @@ export async function lastSideRecord(since: Date): Promise<{ copyId: number; sid
     .limit(1)
   return row && row.copyId !== null ? { copyId: row.copyId, side: row.side, startedAt: row.startedAt } : null
 }
+
+export interface ActiveSide {
+  playId: string
+  copyId: number | null
+  side: string | null
+  artistName: string
+  albumName: string
+  startedAt: Date
+  /** The play's still-queued tracks, in order. */
+  queued: (QueueRow & { trackNumber: string | null })[]
+}
+
+/**
+ * The side still going out: the latest play with tracks still queued (ADR 0087). One
+ * turntable plays one side at a time, so a new side or a stop is about this one. With
+ * `playId`, that play instead.
+ */
+export async function activeSide(playId?: string): Promise<ActiveSide | null> {
+  const db = getDb()
+  const [play] = await db
+    .select({
+      playId: vinylPlays.id, copyId: vinylPlays.tekarenRecordCopyId, side: vinylPlays.side,
+      artistName: vinylPlays.artistName, albumName: vinylPlays.albumName, startedAt: vinylPlays.startedAt,
+    })
+    .from(vinylPlays)
+    .where(playId
+      ? eq(vinylPlays.id, playId)
+      : sql`EXISTS (SELECT 1 FROM vinyl_side_queue q WHERE q.play_id = ${vinylPlays.id} AND q.status = 'queued')`)
+    .orderBy(desc(vinylPlays.startedAt))
+    .limit(1)
+  if (!play) return null
+  const queued = await db.select({ ...columns, trackNumber: vinylSideQueue.trackNumber }).from(vinylSideQueue)
+    .where(and(eq(vinylSideQueue.playId, play.playId), eq(vinylSideQueue.status, 'queued')))
+    .orderBy(asc(vinylSideQueue.position))
+  return { ...play, queued }
+}
+
+/** Apply a stop: drop or shorten queued tracks, each only while it is still queued. */
+export async function applyCut(actions: { id: string; action: 'drop' | 'shorten'; durationS?: number }[]): Promise<void> {
+  const db = getDb()
+  for (const a of actions) {
+    const set = a.action === 'drop' ? { status: 'dropped' as const } : { durationS: a.durationS! }
+    await db.update(vinylSideQueue).set(set)
+      .where(and(eq(vinylSideQueue.id, a.id), eq(vinylSideQueue.status, 'queued')))
+  }
+}

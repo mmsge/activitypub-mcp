@@ -4,10 +4,10 @@ import { fetchOwnedRecords, resetOwnedRecordsCache, type OwnedRecordsResult } fr
 import { fetchTrackDurationS } from '../../lib/fetch-lastfm.js'
 import { writeCredentialsFrom } from '../../lib/lastfm-write.js'
 import { toOsloWallTime } from '../../lib/oslo-time.js'
-import { lastSideRecord, queueSide, type NewQueueRow } from '../../lib/vinyl-side-store.js'
+import { activeSide, applyCut, lastSideRecord, queueSide, type ActiveSide, type NewQueueRow } from '../../lib/vinyl-side-store.js'
 import {
-  findRecord, resolveStart, scheduleSide, scrobbleArtist, sideTracks, sidesOf, splitAsTracklist,
-  RECENT_RECORD_MS, type SideRecord, type SideTrack,
+  cutPlan, findRecord, resolveStart, scheduleSide, scrobbleArtist, sideTracks, sidesOf, splitAsTracklist,
+  startFromEnd, RECENT_RECORD_MS, type SideRecord, type SideTrack,
 } from '../../lib/vinyl-side.js'
 import { logVinylPlay, type LogVinylPlayInput } from './vinyl-plays.js'
 
@@ -37,13 +37,28 @@ export const startVinylSideSchema = z.object({
     .describe('How long ago the side started, if Markus said so ("ten minutes ago"). Omit both for now, minus 20 seconds for the arm.'),
   track_positions: z.array(z.number().int().positive()).min(1).max(40).optional()
     .describe('The record positions (1-based, from a needs_split answer) on this side, in order, when Markus has just confirmed a split. Prefer saving the split to Tekaren first.'),
+  finished: z.boolean().optional()
+    .describe('The side is already over ("just finished side A"): it is stamped backwards from when it ended, and every track goes out at once.'),
+  finished_minutes_ago: z.number().min(0).max(180).optional()
+    .describe('With finished: how long ago the side ended. Default now.'),
   preview: z.boolean().optional()
     .describe('Answer with the side and its timestamps without logging or queueing anything.'),
   source: z.enum(VINYL_SIDE_SOURCES).default('chat')
     .describe("'chat' from Claude, 'phone' from the phone page."),
 })
 
+/** The base shape is what MCP lists; this adds the checks across fields. */
+export const startVinylSideCheckedSchema = startVinylSideSchema.refine(
+  (v) => !(v.finished && (v.started_at || v.minutes_ago !== undefined)),
+  { message: 'with finished, say when it ended (finished_minutes_ago), not when it started', path: ['finished'] },
+).refine((v) => v.finished || v.finished_minutes_ago === undefined, {
+  message: 'finished_minutes_ago needs finished', path: ['finished_minutes_ago'],
+})
+
 export type StartVinylSideInput = z.infer<typeof startVinylSideSchema>
+
+/** A second start of the same side this soon after the first is a double tap, not a restart. */
+export const DOUBLE_START_MS = 2 * 60_000
 
 export interface StartVinylSideDeps {
   now?: Date
@@ -53,6 +68,8 @@ export interface StartVinylSideDeps {
   queue?: (playId: string, rows: NewQueueRow[]) => Promise<number>
   lastRecord?: (since: Date) => Promise<{ copyId: number } | null>
   canWrite?: () => boolean
+  active?: (playId?: string) => Promise<ActiveSide | null>
+  cut?: typeof applyCut
 }
 
 function recordSummary(r: SideRecord) {
@@ -93,6 +110,8 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
   const logPlay = deps.logPlay ?? logVinylPlay
   const queue = deps.queue ?? queueSide
   const lastRecord = deps.lastRecord ?? lastSideRecord
+  const active = deps.active ?? activeSide
+  const cut = deps.cut ?? applyCut
 
   if (!input.preview && !canWrite()) {
     return {
@@ -101,7 +120,11 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
     }
   }
 
-  const start = resolveStart({ startedAt: input.started_at, minutesAgo: input.minutes_ago, now })
+  // A finished side is placed once its length is known; until then, check its end.
+  const endedAt = input.finished ? new Date(now.getTime() - (input.finished_minutes_ago ?? 0) * 60_000) : null
+  const start = endedAt
+    ? resolveStart({ startedAt: endedAt.toISOString(), now })
+    : resolveStart({ startedAt: input.started_at, minutesAgo: input.minutes_ago, now })
   if (!start.ok) return { status: 'bad_start', message: start.error }
 
   const shelf = await ownedRecords()
@@ -172,7 +195,13 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
 
   // When.
   const lengths = await lengthsFor(side.tracks, artist, trackLength)
-  const scheduled = scheduleSide(side.tracks, start.startedAt, lengths)
+  let startedAt = start.startedAt
+  if (endedAt) {
+    startedAt = startFromEnd(scheduleSide(side.tracks, endedAt, lengths).map((t) => t.durationS), endedAt)
+    const placed = resolveStart({ startedAt: startedAt.toISOString(), now })
+    if (!placed.ok) return { status: 'bad_start', message: `the side would have started ${placed.error.replace(/^a side /, '')}` }
+  }
+  const scheduled = scheduleSide(side.tracks, startedAt, lengths)
   const last = scheduled[scheduled.length - 1]
   const endsAt = new Date(last.startedAt.getTime() + last.durationS * 1000)
   const fallback = scheduled.filter((t) => t.lengthSource === 'fallback').length
@@ -181,8 +210,8 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
     record: recordSummary(record),
     side: input.side,
     tracks_from: side.from,
-    started_at: start.startedAt.toISOString(),
-    started_local: clock(start.startedAt),
+    started_at: startedAt.toISOString(),
+    started_local: clock(startedAt),
     ends_at: endsAt.toISOString(),
     ends_local: clock(endsAt),
     tracks: scheduled.map((t) => ({
@@ -195,8 +224,27 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
   }
   if (input.preview) return { status: 'preview', ...answer }
 
+  // One turntable, one side at a time: a side still going out is about to be overtaken.
+  const running = await active()
+  let cutPrevious: Awaited<ReturnType<typeof stopAt>> | null = null
+  if (running) {
+    const sameSide = running.copyId === record.record_copy_id && running.side === input.side
+    if (sameSide && endedAt) {
+      // "Just finished side A" while side A is still going out: it ended now, that is all.
+      const stopped = await stopAt(running, endedAt, cut)
+      return { status: 'finished', message: `Side ${input.side} of ${record.title} was already going out; it is now cut at ${clock(endedAt)}.`, ...stopped }
+    }
+    if (sameSide && Math.abs(startedAt.getTime() - running.startedAt.getTime()) < DOUBLE_START_MS) {
+      return {
+        status: 'already_started', play_id: running.playId,
+        message: `Side ${input.side} of ${record.title} was started at ${clock(running.startedAt)} and is still going out. Nothing changed.`,
+      }
+    }
+    cutPrevious = await stopAt(running, startedAt, cut)
+  }
+
   const { logged } = await logPlay({
-    artist, album, started_at: start.startedAt.toISOString(), source: input.source,
+    artist, album, started_at: startedAt.toISOString(), source: input.source,
     side: input.side, tekaren_record_copy_id: record.record_copy_id,
   })
   const queued = await queue(logged.id, scheduled.map((t) => ({
@@ -207,7 +255,70 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
     status: 'queued',
     play_id: logged.id,
     queued,
-    message: `Side ${input.side} of ${record.title} is logged as vinyl. Each track goes to Last.fm when it ends; the last at about ${clock(endsAt)}.`,
+    message: endedAt
+      ? `Side ${input.side} of ${record.title} is logged as vinyl, ${clock(startedAt)} to ${clock(endsAt)}. Its tracks go to Last.fm within a minute.`
+      : `Side ${input.side} of ${record.title} is logged as vinyl. Each track goes to Last.fm when it ends; the last at about ${clock(endsAt)}.`,
+    ...(cutPrevious ? { cut_previous: cutPrevious } : {}),
     ...answer,
+  }
+}
+
+/** Cut a running side at `at` and say what that did. */
+async function stopAt(running: ActiveSide, at: Date, cut: typeof applyCut) {
+  const plan = cutPlan(running.queued, at)
+  await cut(plan)
+  const byId = new Map(running.queued.map((q) => [q.id, q]))
+  const kept = running.queued.filter((q) => !plan.some((p) => p.id === q.id && p.action === 'drop'))
+  return {
+    play_id: running.playId,
+    album: running.albumName,
+    side: running.side,
+    cut_at: at.toISOString(),
+    cut_local: clock(at),
+    kept: kept.map((q) => q.trackName),
+    dropped: plan.filter((p) => p.action === 'drop').map((p) => byId.get(p.id)!.trackName),
+  }
+}
+
+// ---- stop_vinyl_side (ADR 0087) ------------------------------------------------------
+
+export const stopVinylSideSchema = z.object({
+  play_id: z.string().uuid().optional()
+    .describe('The play to stop, from a start_vinyl_side answer. Omit for the side still going out.'),
+  at: z.string().datetime({ offset: true }).optional()
+    .describe('When the needle came up, if Markus said a time. ISO datetime with offset.'),
+  minutes_ago: z.number().min(0).max(180).optional()
+    .describe('How long ago the needle came up. Omit both for now.'),
+})
+
+export type StopVinylSideInput = z.infer<typeof stopVinylSideSchema>
+
+export async function stopVinylSide(
+  input: StopVinylSideInput,
+  deps: { now?: Date; active?: (playId?: string) => Promise<ActiveSide | null>; cut?: typeof applyCut } = {},
+) {
+  const now = deps.now ?? new Date()
+  const at = input.at ? new Date(input.at) : new Date(now.getTime() - (input.minutes_ago ?? 0) * 60_000)
+  if (at.getTime() > now.getTime() + 60_000) return { status: 'bad_stop', message: 'a side cannot stop in the future' }
+  const running = await (deps.active ?? activeSide)(input.play_id)
+  if (!running || running.queued.length === 0) {
+    return { status: 'nothing_playing', message: 'No side is going out to Last.fm right now. Nothing changed.' }
+  }
+  if (at < running.startedAt) {
+    return { status: 'bad_stop', message: `That is before the side started (${clock(running.startedAt)}). To take the play back, use delete_vinyl_play.` }
+  }
+  if (cutPlan(running.queued, at).length === 0) {
+    return {
+      status: 'already_over', play_id: running.playId,
+      message: `Every track of side ${running.side ?? ''} had finished by then; ${running.queued.length} still go to Last.fm. Nothing changed.`,
+    }
+  }
+  const stopped = await stopAt(running, at, deps.cut ?? applyCut)
+  return {
+    status: 'stopped',
+    message: stopped.kept.length
+      ? `Stopped at ${stopped.cut_local}. ${stopped.kept.length} track(s) still go to Last.fm; ${stopped.dropped.length} dropped.`
+      : `Stopped at ${stopped.cut_local}. ${stopped.dropped.length} track(s) dropped; nothing more goes to Last.fm.`,
+    ...stopped,
   }
 }

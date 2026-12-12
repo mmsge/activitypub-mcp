@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { config } from '../config.js'
 import { logger } from '../lib/logger.js'
 import { logVinylPlay, logVinylPlaySchema } from '../mcp/tools/vinyl-plays.js'
-import { startVinylSide, startVinylSideSchema } from '../mcp/tools/vinyl-side.js'
+import { startVinylSide, startVinylSideCheckedSchema, stopVinylSide, stopVinylSideSchema } from '../mcp/tools/vinyl-side.js'
 
 /**
  * `POST /vinyl/plays`: the HTTP route that writes a play (ADR 0079). `POST /vinyl/sides`
@@ -76,7 +76,7 @@ app.post('/sides', async (c) => {
   if (refused) return refused
   const read = await jsonBody(c, { source: 'phone' })
   if ('error' in read) return read.error
-  const parsed = startVinylSideSchema.safeParse(read.body)
+  const parsed = startVinylSideCheckedSchema.safeParse(read.body)
   if (!parsed.success) {
     return c.json({ error: 'Invalid request', issues: parsed.error.issues }, 400)
   }
@@ -84,6 +84,24 @@ app.post('/sides', async (c) => {
     return c.json(await startVinylSide(parsed.data), 200)
   } catch (e) {
     logger.error(e, 'POST /vinyl/sides failed')
+    return c.json({ error: 'Internal error' }, 500)
+  }
+})
+
+/** `POST /vinyl/sides/stop` (ADR 0087): the `stop_vinyl_side` tool, same key. */
+app.post('/sides/stop', async (c) => {
+  const refused = refuse(c)
+  if (refused) return refused
+  const read = await jsonBody(c, {})
+  if ('error' in read) return read.error
+  const parsed = stopVinylSideSchema.safeParse(read.body)
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid request', issues: parsed.error.issues }, 400)
+  }
+  try {
+    return c.json(await stopVinylSide(parsed.data), 200)
+  } catch (e) {
+    logger.error(e, 'POST /vinyl/sides/stop failed')
     return c.json({ error: 'Internal error' }, 500)
   }
 })

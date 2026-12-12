@@ -1312,6 +1312,8 @@ paths:
                 minutes_ago: { type: number, minimum: 0, maximum: 180 }
                 track_positions:
                   { type: array, items: { type: integer, minimum: 1 } }
+                finished: { type: boolean }
+                finished_minutes_ago: { type: number, minimum: 0, maximum: 180 }
                 preview: { type: boolean }
                 source: { type: string, enum: [chat, phone], default: phone }
       responses:
@@ -1326,6 +1328,44 @@ paths:
                   status: { type: string }
                   message: { type: string }
                   play_id: { type: string, format: uuid }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/sides/stop:
+    post:
+      tags: [REST API]
+      summary: Stop the vinyl side going out
+      description: |
+        The MCP tool `stop_vinyl_side` (ADR 0087), same key as `/vinyl/plays`. Cuts
+        the side still going out to Last.fm at `at`, `minutes_ago` or now: tracks not
+        started by then are dropped, the track playing then is kept only if it played
+        half its length or four minutes. `status` is `stopped`, `nothing_playing`,
+        `already_over` or `bad_stop`; only `stopped` changed anything.
+      operationId: stopVinylSide
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                play_id: { type: string, format: uuid }
+                at: { type: string, format: date-time }
+                minutes_ago: { type: number, minimum: 0, maximum: 180 }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+                  message: { type: string }
+                  kept: { type: array, items: { type: string } }
+                  dropped: { type: array, items: { type: string } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Disabled" }

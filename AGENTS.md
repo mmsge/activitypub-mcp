@@ -270,6 +270,12 @@ Rules not to "simplify" back:
   ago and ask the same question twice.
 - **Play times stay off public pages.** The admin and the authenticated API show them; the
   public stream must not.
+- **One turntable, one side** (ADR 0087). A new start cuts the side still going out where
+  the new one starts; `stop_vinyl_side` cuts it now. The track cut mid-play counts only past
+  half its length or four minutes.
+- **The same side again within two minutes is a double tap**, not a restart. Removing that
+  guard makes a second tap drop the first play's tracks and log a second play.
+- **A finished side that was still going out is only cut**, never queued again.
 
 ## Convergence watcher
 
