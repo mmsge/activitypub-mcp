@@ -1289,7 +1289,7 @@ paths:
         `source` defaults to `phone` here.
 
         Always read `status`: only `queued` (and `preview`) mean the side is set; every
-        other status (`ambiguous`, `needs_split`, `not_found`, `no_such_side`,
+        other status (`ambiguous`, `needs_split`, `needs_artists`, `not_found`, `no_such_side`,
         `no_tracklist`, `no_artist`, `need_record`, `bad_start`, `not_configured`,
         `tekaren_unavailable`) wrote nothing and carries a `message`. They are 200s,
         because a question is an answer the caller has to read either way.
@@ -1313,6 +1313,17 @@ paths:
                 minutes_ago: { type: number, minimum: 0, maximum: 180 }
                 track_positions:
                   { type: array, items: { type: integer, minimum: 1 } }
+                track_artists:
+                  type: array
+                  description: >-
+                    A compilation only, after `needs_artists`: the artist of each track the
+                    archive could not place, by record position (ADR 0089).
+                  items:
+                    type: object
+                    required: [position, artist]
+                    properties:
+                      position: { type: integer, minimum: 1 }
+                      artist: { type: string }
                 finished: { type: boolean }
                 finished_minutes_ago: { type: number, minimum: 0, maximum: 180 }
                 preview: { type: boolean }

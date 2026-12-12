@@ -22,6 +22,7 @@ const standIn: SideRecord = {
 }
 const deluxe: SideRecord = { ...standIn, record_copy_id: 7, title: 'Florescence (Deluxe)', album_title: 'Florescence (Deluxe)' }
 const compilation: SideRecord = { ...florescenceSplit, record_copy_id: 9, title: 'La La Land', artist: 'Various Artists', album_title: 'La La Land' }
+const noArtist: SideRecord = { ...florescenceSplit, record_copy_id: 10, title: 'Utan namn', artist: null, album_title: 'Utan namn' }
 
 function deps(over: Partial<StartVinylSideDeps> = {}) {
   const logged: unknown[] = []
@@ -29,13 +30,14 @@ function deps(over: Partial<StartVinylSideDeps> = {}) {
   const d: StartVinylSideDeps = {
     now: NOW,
     canWrite: () => true,
-    ownedRecords: async () => ({ records: [florescenceSplit, standIn, deluxe, compilation], error: null }),
+    ownedRecords: async () => ({ records: [florescenceSplit, standIn, deluxe, compilation, noArtist], error: null }),
     trackLength: vi.fn(async (_a: string, t: string) => (t === 'To' ? 190 : null)),
     logPlay: async (input) => { logged.push(input); return { logged: { id: 'play-1' } } },
     queue: async (_id, rows) => { queued.push(rows); return rows.length },
     lastRecord: async () => null,
     active: async () => null,
     cut: async () => {},
+    archive: async () => [],
     ...over,
   }
   return { d, logged, queued }
@@ -119,10 +121,10 @@ describe('start_vinyl_side', () => {
     expect(logged[0]).toMatchObject({ started_at: '2026-12-12T13:55:20.000Z' })
   })
 
-  it('says why it will not: no such side, compilation, unknown record, Tekaren down', async () => {
+  it('says why it will not: no such side, no artist, unknown record, Tekaren down', async () => {
     const { d } = deps()
     expect(await startVinylSide(input({ record: 'Florescence', side: 'C' }), d)).toMatchObject({ status: 'no_such_side' })
-    expect(await startVinylSide(input({ tekaren_record_copy_id: 9 }), d)).toMatchObject({ status: 'no_artist' })
+    expect(await startVinylSide(input({ tekaren_record_copy_id: 10 }), d)).toMatchObject({ status: 'no_artist' })
     expect(await startVinylSide(input({ record: 'Tapestry' }), d)).toMatchObject({ status: 'not_found' })
     const down = deps({ ownedRecords: async () => ({ records: [], error: 'Tekaren svara 503' }) })
     expect(await startVinylSide(input({ record: 'Florescence' }), down.d)).toMatchObject({ status: 'tekaren_unavailable', message: 'Tekaren svara 503' })
@@ -227,5 +229,75 @@ describe('start_vinyl_side, flipping and finishing', () => {
     expect(startVinylSideCheckedSchema.safeParse({ side: 'A', finished: true, minutes_ago: 3 }).success).toBe(false)
     expect(startVinylSideCheckedSchema.safeParse({ side: 'A', finished_minutes_ago: 3 }).success).toBe(false)
     expect(startVinylSideCheckedSchema.safeParse({ side: 'A', finished: true, finished_minutes_ago: 3 }).success).toBe(true)
+  })
+})
+
+describe('start_vinyl_side on a compilation (ADR 0089)', () => {
+  const played = (artist: string, track: string, album: string | null, plays: number, last = '2026-01-01T00:00:00Z') =>
+    ({ artist, track, album, plays, lastPlayedAt: new Date(last) })
+
+  it('scrobbles each track under the artist the archive filed it under on that album', async () => {
+    const archive = vi.fn(async () => [
+      played('Ryan Gosling', 'Ein', 'La La Land', 3),
+      played('Ryan Gosling & Emma Stone', 'Ein', 'La La Land', 9),
+      played('Justin Hurwitz', 'TO', 'la la land', 2),
+    ])
+    const { d, logged, queued } = deps({ archive })
+    const res = await startVinylSide(input({ tekaren_record_copy_id: 9 }), d)
+    expect(res.status).toBe('queued')
+    expect(archive).toHaveBeenCalledWith(['Ein', 'To', 'Tre'])
+    expect(queued[0].map((r) => [r.trackName, r.artistName, r.albumName, r.albumArtist])).toEqual([
+      ['Ein', 'Ryan Gosling & Emma Stone', 'La La Land', 'Various Artists'],
+      ['To', 'Justin Hurwitz', 'La La Land', 'Various Artists'],
+    ])
+    expect(logged).toMatchObject([{ artist: 'Various Artists', album: 'La La Land' }])
+    expect(d.trackLength).toHaveBeenCalledWith('Justin Hurwitz', 'To')
+  })
+
+  it('breaks a tie on plays with the latest spelling', async () => {
+    const { d, queued } = deps({ archive: async () => [
+      played('Emma Stone', 'Ein', 'La La Land', 2, '2025-01-01T00:00:00Z'),
+      played('Emma Stone & Ryan Gosling', 'Ein', 'La La Land', 2, '2026-06-01T00:00:00Z'),
+      played('Justin Hurwitz', 'To', 'La La Land', 1),
+    ] })
+    await startVinylSide(input({ tekaren_record_copy_id: 9 }), d)
+    expect(queued[0][0].artistName).toBe('Emma Stone & Ryan Gosling')
+  })
+
+  it('never takes a track title from another album, and asks instead', async () => {
+    const { d, logged, queued } = deps({ archive: async () => [
+      played('Ryan Gosling & Emma Stone', 'Ein', 'La La Land', 4),
+      played('Some Band', 'To', 'Another Record', 40),
+    ] })
+    const res = await startVinylSide(input({ tekaren_record_copy_id: 9 }), d)
+    expect(res).toMatchObject({
+      status: 'needs_artists', side: 'A',
+      unplaced: [{ position: 2, title: 'To' }],
+      placed: [{ position: 1, title: 'Ein', artist: 'Ryan Gosling & Emma Stone' }],
+    })
+    expect(logged).toEqual([])
+    expect(queued).toEqual([])
+  })
+
+  it('starts once Markus names the artists the archive could not place', async () => {
+    const { d, queued } = deps({ archive: async () => [played('Ryan Gosling & Emma Stone', 'Ein', 'La La Land', 4)] })
+    const res = await startVinylSide(input({ tekaren_record_copy_id: 9, track_artists: [{ position: 2, artist: 'Justin Hurwitz' }] }), d)
+    expect(res.status).toBe('queued')
+    expect(queued[0].map((r) => r.artistName)).toEqual(['Ryan Gosling & Emma Stone', 'Justin Hurwitz'])
+  })
+
+  it('asks in a preview too, so the phone page can show the question', async () => {
+    const { d } = deps()
+    expect(await startVinylSide(input({ tekaren_record_copy_id: 9, preview: true }), d)).toMatchObject({
+      status: 'needs_artists', unplaced: [{ position: 1 }, { position: 2 }],
+    })
+  })
+
+  it('leaves a record with one artist alone, and does not read the archive for it', async () => {
+    const archive = vi.fn(async () => [])
+    const { d, queued } = deps({ archive })
+    await startVinylSide(input({ record: 'florescence', track_artists: [{ position: 1, artist: 'Someone Else' }] }), d)
+    expect(archive).not.toHaveBeenCalled()
+    expect(queued[0].map((r) => [r.artistName, r.albumArtist])).toEqual([['Maisie Peters', null], ['Maisie Peters', null]])
   })
 })

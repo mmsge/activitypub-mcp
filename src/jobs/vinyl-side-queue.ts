@@ -75,7 +75,7 @@ export async function runVinylSideQueue(deps: VinylSideQueueDeps = {}): Promise<
 
   if (toSend.length > 0) {
     const res = await scrobble(toSend.map((r) => ({
-      artist: r.artistName, track: r.trackName, album: r.albumName, startedAt: r.startedAt, durationS: r.durationS,
+      artist: r.artistName, track: r.trackName, album: r.albumName, albumArtist: r.albumArtist, startedAt: r.startedAt, durationS: r.durationS,
     })), creds)
     if (!res.ok) {
       const error = `${res.reason}${res.code ? ` ${res.code}` : ''}${res.message ? `: ${res.message}` : ''}`
@@ -118,7 +118,7 @@ export async function runVinylSideQueue(deps: VinylSideQueueDeps = {}): Promise<
   const playing = await store.playing(now)
   if (playing && !playing.nowPlayingAt) {
     const np = await nowPlaying({
-      artist: playing.artistName, track: playing.trackName, album: playing.albumName, durationS: playing.durationS,
+      artist: playing.artistName, track: playing.trackName, album: playing.albumName, albumArtist: playing.albumArtist, durationS: playing.durationS,
     }, creds)
     // Marked either way: Now Playing is a hint, and a failed one is not worth a retry storm.
     await store.update(playing.id, { nowPlayingAt: now })
