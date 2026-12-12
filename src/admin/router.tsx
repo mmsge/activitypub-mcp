@@ -62,6 +62,13 @@ import { logger } from '../lib/logger.js'
 import { vinylFormToInput, finderReturn, mergeSelection } from './vinyl-admin.js'
 import { logVinylPlay, deleteVinylPlay, deleteVinylPlaySchema } from '../mcp/tools/vinyl-plays.js'
 import { acceptSuggestionsInside, attachScrobbles, detachScrobble, includeScrobble, mergeIntoOnePlay, setPlayCopy } from '../lib/vinyl-play-store.js'
+import { PlatePage } from './views/plate.js'
+import { filterRecords, noticeFor, parsePositions, plateNow, proposalFrom } from './plate-admin.js'
+import { startVinylSide, startVinylSideSchema, stopVinylSide } from '../mcp/tools/vinyl-side.js'
+import { activeSide } from '../lib/vinyl-side-store.js'
+import { fetchOwnedRecords } from '../lib/tekaren.js'
+import { writeCredentialsFrom } from '../lib/lastfm-write.js'
+import type { SideRecord } from '../lib/vinyl-side.js'
 
 const app = new Hono()
 
@@ -210,6 +217,63 @@ app.post('/follows/unfollow', bodyLimit({ maxSize: 4 * 1024 }), async (c) => {
   const apId = typeof body['actor'] === 'string' ? body['actor'] : ''
   if (!apId) return followsBack(c, { ok: false, message: 'Mangla aktøren' })
   return followsBack(c, await unfollowFromAdmin(apId))
+})
+
+// The phone page for the turntable (ADR 0088): tap a side, the same call as start_vinyl_side
+// and POST /vinyl/sides. Behind the admin login, so play times never leave it.
+const plateBack = (c: Context, notice: string) => c.redirect(`/admin/plate?notice=${encodeURIComponent(notice)}`)
+
+app.get('/plate', async (c) => {
+  const q = (c.req.query('q') ?? '').slice(0, 200)
+  const [shelf, active] = await Promise.all([fetchOwnedRecords(), activeSide().catch(() => null)])
+  let proposal = null
+  const forslag = Number(c.req.query('forslag'))
+  const side = startVinylSideSchema.shape.side.safeParse(c.req.query('side') ?? '')
+  if (Number.isInteger(forslag) && forslag > 0 && side.success) {
+    const preview = await startVinylSide(startVinylSideSchema.parse({
+      tekaren_record_copy_id: forslag, side: side.data, preview: true, source: 'phone',
+    }))
+    proposal = proposalFrom(preview as { status: string }, side.data)
+  }
+  return c.html(<PlatePage
+    records={filterRecords(shelf.records as SideRecord[], q)}
+    q={q}
+    tekarenError={shelf.error}
+    canWrite={writeCredentialsFrom(config) !== null}
+    playing={plateNow(active, new Date())}
+    proposal={proposal}
+    notice={c.req.query('notice')}
+  />)
+})
+
+app.post('/plate/side', bodyLimit({ maxSize: 4 * 1024 }), async (c) => {
+  const body = await c.req.parseBody()
+  const parsed = startVinylSideSchema.safeParse({
+    tekaren_record_copy_id: Number(body['copy']),
+    side: typeof body['side'] === 'string' ? body['side'] : '',
+    track_positions: parsePositions(body['positions']),
+    source: 'phone',
+  })
+  if (!parsed.success) return plateBack(c, 'Mangla plate eller side.')
+  try {
+    const answer = await startVinylSide(parsed.data) as { status: string }
+    if (answer.status === 'needs_split') {
+      return c.redirect(`/admin/plate?forslag=${parsed.data.tekaren_record_copy_id}&side=${parsed.data.side}`)
+    }
+    return plateBack(c, noticeFor(answer))
+  } catch (e) {
+    logger.error(e, 'plate side failed')
+    return plateBack(c, 'Lagringa feila. Sjå serverloggen.')
+  }
+})
+
+app.post('/plate/stop', bodyLimit({ maxSize: 1024 }), async (c) => {
+  try {
+    return plateBack(c, noticeFor(await stopVinylSide({}) as { status: string }))
+  } catch (e) {
+    logger.error(e, 'plate stop failed')
+    return plateBack(c, 'Stoppen feila. Sjå serverloggen.')
+  }
 })
 
 // Vinyl plays (ADR 0079): log and delete from Musikk → Vinyl. Same writers as the MCP
