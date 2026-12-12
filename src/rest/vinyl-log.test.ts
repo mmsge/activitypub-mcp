@@ -22,6 +22,7 @@ vi.mock('../mcp/tools/vinyl-side.js', async () => {
   return {
     ...real,
     startVinylSide: async (input: unknown) => { started.push(input); return { status: 'queued' } },
+    stopVinylSide: async (input: unknown) => { started.push({ stop: input }); return { status: 'stopped' } },
   }
 })
 
@@ -96,5 +97,31 @@ describe('POST /vinyl/sides', () => {
     const res = await side({ authorization: 'Bearer secret-write-key' }, { side: 'Z1' })
     expect(res.status).toBe(400)
     expect(started).toHaveLength(0)
+  })
+})
+
+describe('POST /vinyl/sides/stop', () => {
+  beforeEach(() => { key = 'secret-write-key'; started.length = 0 })
+  const stop = (headers: Record<string, string>, payload: unknown) =>
+    vinylLogRouter.request('/sides/stop', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(payload),
+    })
+
+  it('stops with the key', async () => {
+    expect((await stop({}, {})).status).toBe(401)
+    const res = await stop({ authorization: 'Bearer secret-write-key' }, { minutes_ago: 2 })
+    expect(await res.json()).toEqual({ status: 'stopped' })
+    expect(started).toEqual([{ stop: { minutes_ago: 2 } }])
+  })
+
+  it('refuses a finished side given a start time', async () => {
+    const res = await vinylLogRouter.request('/sides', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer secret-write-key' },
+      body: JSON.stringify({ side: 'A', finished: true, minutes_ago: 3 }),
+    })
+    expect(res.status).toBe(400)
   })
 })

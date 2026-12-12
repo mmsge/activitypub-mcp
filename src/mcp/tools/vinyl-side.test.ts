@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { startVinylSide, startVinylSideSchema, type StartVinylSideDeps } from './vinyl-side.js'
+import { startVinylSide, startVinylSideSchema, startVinylSideCheckedSchema, stopVinylSide, type StartVinylSideDeps } from './vinyl-side.js'
+import type { ActiveSide } from '../../lib/vinyl-side-store.js'
 import type { NewQueueRow } from '../../lib/vinyl-side-store.js'
 import type { SideRecord } from '../../lib/vinyl-side.js'
 
@@ -33,6 +34,8 @@ function deps(over: Partial<StartVinylSideDeps> = {}) {
     logPlay: async (input) => { logged.push(input); return { logged: { id: 'play-1' } } },
     queue: async (_id, rows) => { queued.push(rows); return rows.length },
     lastRecord: async () => null,
+    active: async () => null,
+    cut: async () => {},
     ...over,
   }
   return { d, logged, queued }
@@ -129,5 +132,100 @@ describe('start_vinyl_side', () => {
     expect(startVinylSideSchema.parse({ side: 'b' }).side).toBe('B')
     expect(startVinylSideSchema.safeParse({ side: 'AB' }).success).toBe(false)
     expect(startVinylSideSchema.parse({ side: 'A' }).source).toBe('chat')
+  })
+})
+
+// ---- Stop, flip and already finished (ADR 0087) ----------------------------------------
+
+/** Side A of Florescence, started 14:00, as the store would hand it back mid-play. */
+function running(over: Partial<ActiveSide> = {}): ActiveSide {
+  const t0 = new Date('2026-12-12T14:00:00Z').getTime()
+  const q = (n: number, startS: number, durationS: number) => ({
+    id: `q${n}`, playId: 'play-a', position: n, trackNumber: `A${n}`, artistName: 'Maisie Peters',
+    trackName: `Spor ${n}`, albumName: 'Florescence', startedAt: new Date(t0 + startS * 1000),
+    durationS, attempts: 0, nowPlayingAt: null,
+  })
+  return {
+    playId: 'play-a', copyId: 5, side: 'A', artistName: 'Maisie Peters', albumName: 'Florescence',
+    startedAt: new Date(t0), queued: [q(1, 0, 200), q(2, 200, 300), q(3, 500, 200)], ...over,
+  }
+}
+
+describe('stop_vinyl_side', () => {
+  it('drops what had not started and keeps the playing track once it has played half', async () => {
+    const cut = vi.fn(async () => {})
+    const res = await stopVinylSide({}, { now: new Date('2026-12-12T14:06:20Z'), active: async () => running(), cut })
+    expect(res).toMatchObject({ status: 'stopped', kept: ['Spor 1', 'Spor 2'], dropped: ['Spor 3'], cut_local: '15:06' })
+    expect(cut).toHaveBeenCalledWith([
+      { id: 'q2', action: 'shorten', durationS: 180 },
+      { id: 'q3', action: 'drop' },
+    ])
+  })
+
+  it('says when nothing is going out, and refuses a stop before the start', async () => {
+    expect(await stopVinylSide({}, { now: NOW, active: async () => null, cut: async () => {} }))
+      .toMatchObject({ status: 'nothing_playing' })
+    expect(await stopVinylSide({ at: '2026-12-12T13:00:00Z' }, { now: NOW, active: async () => running(), cut: async () => {} }))
+      .toMatchObject({ status: 'bad_stop' })
+  })
+
+  it('changes nothing when every track had already finished', async () => {
+    const cut = vi.fn(async () => {})
+    expect(await stopVinylSide({}, { now: new Date('2026-12-12T15:00:00Z'), active: async () => running(), cut }))
+      .toMatchObject({ status: 'already_over' })
+    expect(cut).not.toHaveBeenCalled()
+  })
+})
+
+describe('start_vinyl_side, flipping and finishing', () => {
+  it('cuts the running side where the next one starts', async () => {
+    const cut = vi.fn(async () => {})
+    // Side A started 14:00; side B said at 14:05:20, so it starts 14:05:00.
+    const { d, logged } = deps({ active: async () => running(), cut })
+    const res = await startVinylSide(input({ record: 'Florescence', side: 'B' }), d)
+    expect(res).toMatchObject({
+      status: 'queued',
+      // Spor 2 had played 100 s of 300, under half, so it goes too.
+      cut_previous: { play_id: 'play-a', side: 'A', kept: ['Spor 1'], dropped: ['Spor 2', 'Spor 3'] },
+    })
+    expect(cut).toHaveBeenCalledWith([{ id: 'q2', action: 'drop' }, { id: 'q3', action: 'drop' }])
+    expect(logged).toHaveLength(1)
+  })
+
+  it('treats the same side started again within two minutes as a double tap', async () => {
+    const { d, logged } = deps({ active: async () => running({ startedAt: new Date('2026-12-12T14:04:00Z') }) })
+    const res = await startVinylSide(input({ record: 'Florescence', side: 'A' }), d)
+    expect(res).toMatchObject({ status: 'already_started', play_id: 'play-a' })
+    expect(logged).toEqual([])
+  })
+
+  it('stamps a finished side backwards from now and queues it all as due', async () => {
+    const { d, logged, queued } = deps()
+    const res = await startVinylSide(input({ record: 'Florescence', finished: true }), d)
+    // Side A is 200 s + 190 s (Last.fm), so it started 390 s before 14:05:20.
+    expect(logged[0]).toMatchObject({ started_at: '2026-12-12T13:58:50.000Z' })
+    const last = queued[0].at(-1)!
+    expect(last.startedAt.getTime() + last.durationS * 1000).toBe(NOW.getTime())
+    expect(res).toMatchObject({ status: 'queued', started_local: '14:58', ends_local: '15:05' })
+  })
+
+  it('takes finished_minutes_ago', async () => {
+    const { d, logged } = deps()
+    await startVinylSide(input({ record: 'Florescence', finished: true, finished_minutes_ago: 10 }), d)
+    expect(logged[0]).toMatchObject({ started_at: '2026-12-12T13:48:50.000Z' })
+  })
+
+  it('just cuts that side when it was still going out', async () => {
+    const cut = vi.fn(async () => {})
+    const { d, logged } = deps({ active: async () => running(), cut })
+    const res = await startVinylSide(input({ record: 'Florescence', side: 'A', finished: true }), d)
+    expect(res).toMatchObject({ status: 'finished', play_id: 'play-a', kept: ['Spor 1'], dropped: ['Spor 2', 'Spor 3'] })
+    expect(logged).toEqual([])
+  })
+
+  it('refuses a finished side with a start time', () => {
+    expect(startVinylSideCheckedSchema.safeParse({ side: 'A', finished: true, minutes_ago: 3 }).success).toBe(false)
+    expect(startVinylSideCheckedSchema.safeParse({ side: 'A', finished_minutes_ago: 3 }).success).toBe(false)
+    expect(startVinylSideCheckedSchema.safeParse({ side: 'A', finished: true, finished_minutes_ago: 3 }).success).toBe(true)
   })
 })

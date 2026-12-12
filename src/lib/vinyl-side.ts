@@ -237,3 +237,49 @@ export function scrobbleArtist(record: SideRecord): string | null {
   if (!a || isCompilationCredit(a)) return null
   return a
 }
+
+// ---- Stopping and flipping (ADR 0087) ----------------------------------------------
+
+/**
+ * A track lifted mid-play still counts once it has played half its length or four minutes,
+ * Last.fm's own rule for when a play is a scrobble.
+ */
+export const SCROBBLE_MIN_S = 4 * 60
+
+export interface QueuedTrack {
+  id: string
+  startedAt: Date
+  durationS: number
+}
+
+export type CutAction =
+  | { id: string; action: 'drop' }
+  | { id: string; action: 'shorten'; durationS: number }
+
+/**
+ * What a stop at `at` does to a side's queued tracks. A track not started by then is dropped.
+ * The track playing at `at` is kept, shortened to what played so it goes out at once, if it
+ * played enough to count; otherwise it is dropped. Tracks already over are left to send.
+ */
+export function cutPlan(tracks: QueuedTrack[], at: Date): CutAction[] {
+  const out: CutAction[] = []
+  for (const t of tracks) {
+    const start = t.startedAt.getTime()
+    const end = start + t.durationS * 1000
+    if (start >= at.getTime()) {
+      out.push({ id: t.id, action: 'drop' })
+    } else if (end > at.getTime()) {
+      const played = Math.floor((at.getTime() - start) / 1000)
+      out.push(played >= Math.min(t.durationS / 2, SCROBBLE_MIN_S)
+        ? { id: t.id, action: 'shorten', durationS: Math.max(played, 1) }
+        : { id: t.id, action: 'drop' })
+    }
+  }
+  return out
+}
+
+/** A side said to be already over: it started its total length before it ended. */
+export function startFromEnd(durationsS: number[], endedAt: Date): Date {
+  const total = durationsS.reduce((a, d) => a + d, 0)
+  return new Date(endedAt.getTime() - total * 1000)
+}

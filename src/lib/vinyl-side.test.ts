@@ -166,3 +166,28 @@ describe('scrobbleArtist', () => {
     expect(scrobbleArtist(record({ artist: null, tracks: [] }))).toBeNull()
   })
 })
+
+describe('cutPlan', async () => {
+  const { cutPlan, startFromEnd } = await import('./vinyl-side.js')
+  const t0 = new Date('2026-12-12T14:00:00Z').getTime()
+  const q = (id: string, startS: number, durationS: number) => ({ id, startedAt: new Date(t0 + startS * 1000), durationS })
+  const at = (s: number) => new Date(t0 + s * 1000)
+
+  it('leaves ended tracks, drops unstarted ones, and decides the one playing', () => {
+    const tracks = [q('a', 0, 200), q('b', 200, 300), q('c', 500, 200)]
+    expect(cutPlan(tracks, at(380))).toEqual([
+      { id: 'b', action: 'shorten', durationS: 180 },
+      { id: 'c', action: 'drop' },
+    ])
+  })
+  it('drops the playing track when it has not played half (or four minutes)', () => {
+    expect(cutPlan([q('b', 0, 300)], at(100))).toEqual([{ id: 'b', action: 'drop' }])
+    expect(cutPlan([q('long', 0, 900)], at(240))).toEqual([{ id: 'long', action: 'shorten', durationS: 240 }])
+  })
+  it('drops everything when stopped before the side began', () => {
+    expect(cutPlan([q('a', 0, 60), q('b', 60, 60)], at(0)).map((c) => c.action)).toEqual(['drop', 'drop'])
+  })
+  it('works a side backwards from when it ended', () => {
+    expect(startFromEnd([200, 180], at(380)).toISOString()).toBe('2026-12-12T14:00:00.000Z')
+  })
+})
