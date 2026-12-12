@@ -407,7 +407,7 @@ latency and nothing else.
 | Receiver | Module | Config pair | Fired by |
 |----------|--------|-------------|----------|
 | `bartenderen` (`/webhook/tog`) | `src/lib/trip-webhook.ts` | `BARTENDEREN_WEBHOOK_*` | the train-trip import and prune |
-| `msge.no` (`/webhook/:emne`) | `src/lib/msge-webhook.ts` | `MSGE_WEBHOOK_*` | trip + YouTube imports, the trip **prune**, the garden sync, and every ingested object |
+| `msge.no` (`/webhook/:emne`) | `src/lib/msge-webhook.ts` | `MSGE_WEBHOOK_*` | trip + YouTube imports, the trip **prune**, the garden sync, every ingested object, and every vinyl play written (`plate`) |
 
 The three rules live once, in **`src/lib/webhook-post.ts`**: never throw (a failed
 notification must not fail the import that triggered it), never retry (every receiver
@@ -430,13 +430,16 @@ Rules not to "simplify" back:
   would send *nothing at all* — `MAX_DELAY_MS` is not optional. The timer is
   `unref()`d, or a pending debounce holds a short-lived script (and vitest) open.
 - **The topic is the upstream event, not the page.** `tog`, `tuben`, `bok`, `film`,
-  `tut`, `bilete`, `tankehav`, `lyttar`, `poppis`. Which pollers each wakes is
+  `tut`, `bilete`, `tankehav`, `lyttar`, `poppis`, `plate`. Which pollers each wakes is
   msge.no's business, declared in its own registry, so it can add a page without a
   change here.
 - **A NeoDB *book* mark is `bok`, not `film`.** msge.no's `/film` is built from
   `/watched`, which is film and TV; routing a book there wakes a poller that will
   never show it. `isNeodbBookUrl` is already imported in `create.ts` for enrichment
   routing, so the check is free.
+- **A vinyl play is `plate`, not `lyttar`** (ADR 0091). `lyttar` wakes every music
+  poller on msge.no; a side going on the turntable changes only /lyttar/plater. Unlike
+  scrobbles it IS notified: a few plays a day, against a 30-minute wait for the page.
 - **`msge.no` must be dialled on `172.18.0.1:4003`.** Its receiver refuses anything
   carrying `X-Forwarded-*`, so going through `https://msge.no` answers 404 by design.
 - **Gig attendances map to `tut`** until msge.no grows a gig page — inventing a topic
