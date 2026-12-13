@@ -63,8 +63,15 @@ export interface Member {
   missing: boolean
 }
 
+/**
+ * The start of a play's window, cut to the whole second. Last.fm stamps a scrobble in whole
+ * seconds, and a side started on the phone is stamped with the tap's milliseconds, so its
+ * first track (scrobbled at that very second) would otherwise fall just before the play.
+ */
+export const windowStart = (startedAt: Date) => new Date(Math.floor(startedAt.getTime() / 1000) * 1000)
+
 export function albumRuleWindow(play: Pick<PlayShape, 'startedAt' | 'endedAt'>) {
-  return { from: play.startedAt, to: play.endedAt ?? new Date(play.startedAt.getTime() + OPEN_PLAY_MS) }
+  return { from: windowStart(play.startedAt), to: play.endedAt ?? new Date(play.startedAt.getTime() + OPEN_PLAY_MS) }
 }
 
 /** Whether ADR 0079's rule alone puts a scrobble in the play: its album, inside the window. */

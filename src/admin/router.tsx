@@ -60,7 +60,7 @@ import { resolveActorByHandle } from '../lib/fetch-actor.js'
 import { followFromAdmin, retryFollowFromAdmin, unfollowFromAdmin, type FollowOutcome } from './follow-admin.js'
 import { logger } from '../lib/logger.js'
 import { vinylFormToInput, finderReturn, mergeSelection } from './vinyl-admin.js'
-import { logVinylPlay, deleteVinylPlay, deleteVinylPlaySchema } from '../mcp/tools/vinyl-plays.js'
+import { logVinylPlay, deleteVinylPlay, deleteVinylPlaySchema, getVinylPlays, getVinylPlaysSchema } from '../mcp/tools/vinyl-plays.js'
 import { acceptSuggestionsInside, attachScrobbles, detachScrobble, includeScrobble, mergeIntoOnePlay, setPlayCopy } from '../lib/vinyl-play-store.js'
 import { PlatePage } from './views/plate.js'
 import { artistsFrom, filterRecords, noticeFor, parsePositions, parseTrackArtists, plateNow, proposalFrom } from './plate-admin.js'
@@ -225,7 +225,13 @@ const plateBack = (c: Context, notice: string) => c.redirect(`/admin/plate?notic
 
 app.get('/plate', async (c) => {
   const q = (c.req.query('q') ?? '').slice(0, 200)
-  const [shelf, active] = await Promise.all([fetchOwnedRecords(), activeSide().catch(() => null)])
+  const [shelf, active, recent] = await Promise.all([
+    fetchOwnedRecords(),
+    activeSide().catch(() => null),
+    // Read fresh, so the play a tap just logged shows on the page it lands back on.
+    getVinylPlays(getVinylPlaysSchema.parse({ limit: 5 })).then((r) => ({ plays: r.plays, error: null }))
+      .catch((e: unknown) => ({ plays: [], error: e instanceof Error ? e.message : String(e) })),
+  ])
   let proposal = null
   const forslag = Number(c.req.query('forslag'))
   const side = startVinylSideSchema.shape.side.safeParse(c.req.query('side') ?? '')
@@ -253,6 +259,8 @@ app.get('/plate', async (c) => {
     playing={plateNow(active, new Date())}
     proposal={proposal}
     artists={artists}
+    plays={recent.plays}
+    playsError={recent.error}
     notice={c.req.query('notice')}
   />)
 })

@@ -55,7 +55,8 @@ async function albumRuleFor(playIds: string[]): Promise<Map<string, PlayScrobble
     .from(vinylPlays)
     .innerJoin(scrobbles, and(
       eq(scrobbles.albumName, vinylPlays.albumName),
-      gte(scrobbles.playedAt, vinylPlays.startedAt),
+      // Cut to the second, as albumRuleWindow does: Last.fm stamps whole seconds.
+      sql`${scrobbles.playedAt} >= date_trunc('second', ${vinylPlays.startedAt})`,
       sql`${scrobbles.playedAt} <= coalesce(${vinylPlays.endedAt}, ${vinylPlays.startedAt} + interval '2 hours')`,
     ))
     .where(inArray(vinylPlays.id, playIds))
@@ -96,7 +97,7 @@ export async function takenElsewhere(list: PlayScrobble[], playId: string): Prom
     db.select().from(vinylPlays).where(and(
       ne(vinylPlays.id, playId),
       gte(vinylPlays.startedAt, new Date(Math.min(...times) - 86_400_000)),
-      lte(vinylPlays.startedAt, new Date(Math.max(...times))),
+      lte(vinylPlays.startedAt, new Date(Math.max(...times) + 1000)),
     )),
   ])
   const by = (p: PlayRow): TakenBy => ({ id: p.id, album: p.albumName, started_at: p.startedAt.toISOString() })

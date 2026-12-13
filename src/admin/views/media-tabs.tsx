@@ -9,6 +9,7 @@ import type { TheatreVisit } from '../../mcp/tools/theatre.js'
 import type { QueryParams } from './ui.js'
 import type { getVinylPlays, getVinylCandidates } from '../../mcp/tools/vinyl-plays.js'
 import { toOsloWallTime } from '../../lib/oslo-time.js'
+import { vinylWhen } from './vinyl-when.js'
 import { pickedValue } from '../vinyl-admin.js'
 import { WIDEN_STEPS, type PlayDetail } from '../../lib/vinyl-play-store.js'
 
@@ -301,7 +302,7 @@ export const ScrobblesView: FC<{ ctx: TabCtx; data: Page<ScrobbleRow> }> = ({ ct
 
 // --- Vinyl ------------------------------------------------------------------------
 
-type VinylPlay = Awaited<ReturnType<typeof getVinylPlays>>['plays'][number]
+export type VinylPlay = Awaited<ReturnType<typeof getVinylPlays>>['plays'][number]
 type VinylFinder = Awaited<ReturnType<typeof getVinylCandidates>> & { fromDay: string; toDay: string; qValue: string }
 type VinylCandidate = VinylFinder['candidates'][number]
 
@@ -313,12 +314,6 @@ const VINYL_SOURCE: Record<string, BadgeDef> = {
   phone: ['Telefon', 'green', 'Starta på telefonsida: spora går til Last.fm når dei er spela'],
 }
 
-const NN_TIME = new Intl.DateTimeFormat('nn-NO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Oslo' })
-const vinylWhen = (p: { started_at: string; ended_at: string | null }) => {
-  const start = new Date(p.started_at)
-  const end = p.ended_at ? `–${NN_TIME.format(new Date(p.ended_at))}` : ''
-  return `${nnDate(start)} kl. ${NN_TIME.format(start)}${end}`
-}
 
 const vinylDeleteConfirm = (p: VinylPlay) =>
   `return confirm(${JSON.stringify(`Slette avspelinga av ${p.album} (${vinylWhen(p)})? Scrobblane blir verande.`)})`

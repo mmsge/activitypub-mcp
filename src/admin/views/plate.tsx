@@ -4,6 +4,8 @@ import { Layout } from './layout.js'
 import { Section, Row } from './kit.js'
 import type { SideRecord } from '../../lib/vinyl-side.js'
 import type { PlateArtistsQuestion, PlateNow, PlateProposal } from '../plate-admin.js'
+import { vinylWhen } from './vinyl-when.js'
+import type { VinylPlay } from './media-tabs.js'
 
 // The phone page for the turntable (ADR 0088): tap the side you put on. Server-rendered
 // forms only, so it works the same on a phone with nothing but a browser.
@@ -17,7 +19,13 @@ export interface PlatePageProps {
   proposal: PlateProposal | null
   artists?: PlateArtistsQuestion | null
   notice?: string
+  /** The latest vinyl plays, so a tap can be seen to have been logged. */
+  plays?: Pick<VinylPlay, 'id' | 'album' | 'artist' | 'side' | 'started_at' | 'ended_at' | 'scrobble_count'>[]
+  playsError?: string | null
 }
+
+const PLAYS_HREF = '/admin/k/musikk?tab=vinyl'
+const trackCount = (n: number) => n === 1 ? '1 spor' : `${n} spor`
 
 const SideButtons: FC<{ r: SideRecord; sides: string[]; known: boolean }> = ({ r, sides, known }) => (
   <form method="post" action="/admin/plate/side" class="plate-sides">
@@ -123,6 +131,22 @@ export const PlatePage: FC<PlatePageProps> = (p) => (
           )
         })}
       </Section>
+
+      <Section
+        title="Siste avspelingar"
+        isEmpty={!p.plays?.length}
+        empty={p.playsError ? `Fekk ikkje lese avspelingane (${p.playsError}).` : 'Ingen avspelingar logga enno.'}
+      >
+        {(p.plays ?? []).map((play) => (
+          <Row
+            title={<a href={`${PLAYS_HREF}&play=${play.id}`}>{play.album}{play.side ? `, side ${play.side}` : ''}</a>}
+            titleText={play.album}
+            sub={[play.artist, vinylWhen(play)].join(' · ')}
+            metric={trackCount(play.scrobble_count ?? 0)}
+          />
+        ))}
+      </Section>
+      <a href={`${PLAYS_HREF}#vinyl-plays`} class="plate-all">Alle avspelingar</a>
     </div>
   </Layout>
 )
@@ -149,5 +173,6 @@ const PLATE_CSS = `
 .plate-artist { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .plate-artist input { height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong);
   background: var(--input); color: var(--ink); font-size: 16px; }
+.plate-all { align-self: flex-start; font-size: 15px; }
 .plate-placed { margin: 0; padding-left: 20px; color: var(--muted); font-size: 13px; }
 `

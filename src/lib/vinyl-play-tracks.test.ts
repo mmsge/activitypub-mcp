@@ -98,6 +98,14 @@ describe('playMembers', () => {
     expect(inAlbumRule(open, { album: 'Christmas & Chill', playedAt: at('2026-12-07T19:43:00Z') })).toBe(true)
     expect(inAlbumRule(open, { album: 'Christmas & Chill', playedAt: at('2026-12-07T19:45:00Z') })).toBe(false)
   })
+
+  // Angel side A, 13 December 2026: the tap carried milliseconds, Last.fm stamps whole
+  // seconds, and the side's first track fell 0.9 s before the play.
+  it('takes the first track scrobbled in the same second as a phone tap', () => {
+    const side = { id: 'p', album: 'Angel', startedAt: at('2026-12-13T10:46:08.922Z'), endedAt: at('2026-12-13T11:00:43.922Z'), side: 'A' }
+    expect(inAlbumRule(side, { album: 'Angel', playedAt: at('2026-12-13T10:46:08Z') })).toBe(true)
+    expect(inAlbumRule(side, { album: 'Angel', playedAt: at('2026-12-13T10:46:07Z') })).toBe(false)
+  })
 })
 
 describe('countPlays', () => {
