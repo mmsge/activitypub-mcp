@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import pkg from '../../../package.json' with { type: 'json' }
 import { registerPostTools } from './posts.js'
+import { registerStageTools } from './stage.js'
 
 /**
  * The server Skiff connects to, at /mcp/skiff: a few read-only tools with short text
@@ -10,5 +11,6 @@ import { registerPostTools } from './posts.js'
 export function createSkiffServer(): McpServer {
   const server = new McpServer({ name: 'ActivityPub', version: pkg.version })
   registerPostTools(server)
+  registerStageTools(server)
   return server
 }

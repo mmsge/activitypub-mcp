@@ -554,8 +554,11 @@ much for a small model. It calls no write function, and followers-only posts are
 | `find_posts` | What was posted about something, or the newest posts | `query`, `when`, `account`, `page` |
 | `get_top_posts` | The posts with the most likes, boosts, replies, views or discussion. Ranked by one count, it also names the winner on all reactions | `when`, `by`, `account` |
 | `get_hashtags` | The most used hashtags, or how often one is used | `tag`, `when`, `account` |
+| `find_gigs` | The concerts seen and to come, by artist, place or song. Counts only those seen | `query`, `when`, `page` |
+| `get_gig` | One concert in full: the setlist and the write-up. Takes a date, an artist or both | `gig` |
+| `find_theatre` | The plays and shows seen, by title, theatre or person | `query`, `when`, `page` |
 
-`when` takes words, such as `this week`, `i helga`, `last 30 days`, `2026` or `2026-12-23`, and the
+`when` takes words, such as `this week`, `i helga`, `last 30 days`, `upcoming`, `2026` or `2026-12-23`, and the
 server works out the dates in Oslo time. Search matches every word in any order, and folds letters,
 so `Sorgjerd` finds `Sørgjerd`. See [ADR 0093](docs/decision-records/0093-skiff-has-an-endpoint-of-its-own.md).
 

@@ -127,7 +127,7 @@ function rsvpMatch(status: string): SQL {
   )`
 }
 
-function buildConditions(input: {
+export function buildGigConditions(input: {
   artist?: string
   venue?: string
   city?: string
@@ -254,7 +254,7 @@ export const getGigsSchema = z.object({
 
 export async function getGigs(input: z.infer<typeof getGigsSchema>) {
   const db = getDb()
-  const filterConditions = buildConditions(input)
+  const filterConditions = buildGigConditions(input)
   const filterWhere = filterConditions.length ? and(...filterConditions) : undefined
 
   const [totals] = await db.select({ total: count() }).from(gigCatalog).where(filterWhere)
@@ -470,7 +470,7 @@ export const getGigStatsSchema = z.object({
 
 export async function getGigStats(input: z.infer<typeof getGigStatsSchema>) {
   const db = getDb()
-  const conditions = buildConditions({
+  const conditions = buildGigConditions({
     status: input.status,
     from: input.from,
     to: input.to,

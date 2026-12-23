@@ -64,6 +64,23 @@ describe('parseWhen', () => {
     expect(range(undefined, NOW, 'last 30 days')).toEqual(range('last 30 days'))
   })
 
+  it('looks ahead', () => {
+    expect(parseWhen('upcoming', NOW)).toMatchObject({ to: null, label: 'upcoming' })
+    const label = (t: string, coming = false) => parseWhen(t, NOW, 'all', coming).label
+    expect(label('i morgon')).toBe('tomorrow (2026-12-24)')
+    expect(label('neste veke')).toBe('next week (2026-12-28 to 2027-01-03)')
+    expect(label('neste månad')).toBe('next month (2027-01-01 to 2027-01-31)')
+    expect(label('neste år')).toBe('next year (2027-01-01 to 2027-12-31)')
+    expect(label('next 7 days')).toBe('next 7 days (2026-12-23 to 2026-12-29)')
+    expect(label('neste helg')).toBe('the coming weekend (2026-12-26 to 2026-12-27)')
+    expect(label('next wednesday')).toBe('next wednesday (2026-12-30)')
+    // The same words mean the coming one only where that is asked for.
+    expect([label('weekend'), label('weekend', true)]).toEqual(
+      ['the weekend (2026-12-19 to 2026-12-20)', 'the coming weekend (2026-12-26 to 2026-12-27)'])
+    expect([label('mars'), label('mars', true)]).toEqual(['2026-03-01 to 2026-03-31', '2027-03-01 to 2027-03-31'])
+    expect(label('last weekend', true)).toBe('the weekend (2026-12-19 to 2026-12-20)')
+  })
+
   it('refuses what it does not know, and says what works', () => {
     for (const bad of ['2026-13', '2026-02-31', 'soon', 'marius', 'last 0 days']) {
       expect(() => parseWhen(bad, NOW), bad).toThrow(WhenError)
