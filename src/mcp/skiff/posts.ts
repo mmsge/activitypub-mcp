@@ -94,8 +94,9 @@ export async function findPosts(input: z.infer<z.ZodObject<typeof findPostsShape
   const page = input.page ?? 1
   const scope = own(w, input.account)
   const hay = sql`folded.t`
+  // OFFSET 0 keeps Postgres from inlining this, which would fold the text again per word.
   const from = sql`${FROM_POSTS}
-    CROSS JOIN LATERAL (SELECT ${foldSql(sql`concat_ws(' ', o.content_text, o.summary)`)} AS t) folded`
+    CROSS JOIN LATERAL (SELECT ${foldSql(sql`concat_ws(' ', o.content_text, o.summary)`)} AS t OFFSET 0) folded`
   const matches = words.length
     ? sql`${scope} AND ${sql.join(words.map((word) => containsWord(hay, word)), sql` AND `)}`
     : scope
