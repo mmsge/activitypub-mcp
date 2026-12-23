@@ -79,7 +79,12 @@ const begins = (words: string[], text: string | null): boolean => {
   return words.length > 0 && words.every((w) => have.some((h) => h.startsWith(w)))
 }
 
-interface Found { trips: Trip[]; label: string }
+interface Found {
+  trips: Trip[]
+  label: string
+  /** For one station asked about without a direction: does this name mean it? */
+  station?: (name: string) => boolean
+}
 
 /**
  * The trips a place means: a station, two stations, a named journey or an operator. The
@@ -121,8 +126,17 @@ export function matchTrips(trips: Trip[], place: string | undefined): Found {
   const only = /^(fra|from|til|to) /.exec(text)?.[1]
   const from = only !== 'til' && only !== 'to'
   const to = only !== 'fra' && only !== 'from'
+  // Oslo S to Oslo lufthavn is neither to nor from Oslo.
+  const toward = (is: typeof whole) => (t: Trip): boolean => {
+    const [a, b] = [is(words, t.from), is(words, t.to)]
+    return from && to ? a || b : a !== b && (from ? a : b)
+  }
+  const stops = best(toward)
+  if (stops.length) {
+    const is = stops.some(toward(whole)) ? whole : begins
+    return { trips: stops, label: `${about.label}${note}`, station: from && to ? (n) => is(words, n) : undefined }
+  }
   const readings: (() => Trip[])[] = [
-    () => best((is) => (t) => (from && is(words, t.from)) || (to && is(words, t.to))),
     // "Bergen Oslo": two stations with nothing between them.
     () => best((is) => (t) => words.length > 1 && words.every((w) => is([w], t.from) !== is([w], t.to))
       && words.some((w) => is([w], t.from)) && words.some((w) => is([w], t.to))),
@@ -168,6 +182,24 @@ function journeysOf(trips: Trip[]): string {
   return [...start].slice(0, 6).map(([name, day]) => `${name} from ${dayName(day)}`).join(', ')
 }
 
+/**
+ * A station asked about without a direction. Nano tends to drop the "til" of "toget til
+ * Oslo", so the first line has each direction by itself, and never their sum.
+ */
+function bothWays(past: Trip[], station: (name: string) => boolean, said: string, time: string): string {
+  const to = past.filter((t) => station(t.to) && !station(t.from))
+  const from = past.filter((t) => station(t.from) && !station(t.to))
+  const inside = past.length - to.length - from.length
+  const newest = (t: Trip | undefined, way: string): string => (t ? `The newest ${way}: ${dayName(dayOf(t))} ${t.leaves.slice(11)}, ${t.from} to ${t.to}.` : '')
+  return [
+    `You have taken ${plural(to.length, 'train trip')} to "${said}", and ${plural(from.length, 'train trip')} from "${said}"${time}.`,
+    newest(to[0], 'to'),
+    newest(from[0], 'from'),
+    inside ? `Not counted, both ends in "${said}": ${plural(inside, 'trip')}.` : '',
+    'Both ways together.',
+  ].filter(Boolean).join('\n')
+}
+
 export function answerTrips(all: Trip[], input: FindInput, now = new Date()): string {
   const { query: place, when: time } = yearOf(input.place, input.when)
   const found = matchTrips(all, place)
@@ -200,8 +232,11 @@ export function answerTrips(all: Trip[], input: FindInput, now = new Date()): st
   const long = past.length > PAGE_SIZE
   const order = !long ? 'Newest first' : page === 1 ? 'The newest of them' : 'More of them'
   const next = ahead[0]
+  const head = found.station
+    ? bothWays(past, found.station, oneLine(place, 80), during(w))
+    : `You have taken ${plural(past.length, 'train trip')}${found.label}${during(w)}.`
   return list(
-    `${riding ? `${riding}\n` : ''}You have taken ${plural(past.length, 'train trip')}${found.label}${during(w)}. ${order}:`,
+    `${riding ? `${riding}\n` : ''}${head} ${order}:`,
     shown.map((t) => tripItem(t, now)), first,
     [
       foot,
