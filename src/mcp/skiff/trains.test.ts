@@ -62,6 +62,16 @@ describe('find_train_trips', () => {
     expect(matchTrips(two, 'Ski').trips.map((t) => t.to)).toEqual(['Moss'])
   })
 
+  it('gives each direction by itself when none was asked for', () => {
+    const trips = [trip('2026-12-10 08:00', '2026-12-10 08:23', 'Oslo S', 'Oslo lufthavn'), ...TRIPS]
+      .sort((a, b) => b.departureAt.getTime() - a.departureAt.getTime())
+    const text = answerTrips(trips, { place: 'Oslo' }, NOW)
+    expect(text).toMatch(/^You have taken 1 train trip to "Oslo", and 1 train trip from "Oslo"\.\nThe newest to: 1 June 2025 08:00, Bergen to Oslo S\.\nThe newest from: 6 December 2026 23:03, Oslo S to Bergen\.\nNot counted, both ends in "Oslo": 1 trip\.\nBoth ways together\. Newest first:\n1\. 10 December 2026/)
+    expect(matchTrips(trips, 'til Oslo').trips).toHaveLength(2)
+    expect(answerTrips(trips, { place: 'til Oslo' }, NOW)).toMatch(/^You have taken 1 train trip for "til Oslo"\. Newest first/)
+    expect(answerTrips(trips, { place: 'Oslo', when: '2025' }, NOW)).toMatch(/^You have taken 1 train trip to "Oslo", and 0 train trips from "Oslo", 2025/)
+  })
+
   it('knows a night train', () => {
     expect(find('nattog')).toMatch(/^You have taken 1 train trip by night train\./)
     expect(find('nattog til Bergen')).toMatch(/^You have taken 1 train trip for "nattog til Bergen" by night train/)
@@ -74,7 +84,7 @@ describe('find_train_trips', () => {
   })
 
   it('takes the year out of the place', () => {
-    expect(find('Bergen 2025')).toMatch(/^You have taken 1 train trip for "Bergen", 2025/)
+    expect(find('Bergen 2025')).toMatch(/^You have taken 0 train trips to "Bergen", and 1 train trip from "Bergen", 2025/)
   })
 
   it('says which train the user is on', () => {
