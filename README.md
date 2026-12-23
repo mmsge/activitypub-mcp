@@ -557,6 +557,10 @@ much for a small model. It calls no write function, and followers-only posts are
 | `find_gigs` | The concerts seen and to come, by artist, place or song. Counts only those seen | `query`, `when`, `page` |
 | `get_gig` | One concert in full: the setlist and the write-up. Takes a date, an artist or both | `gig` |
 | `find_theatre` | The plays and shows seen, by title, theatre or person | `query`, `when`, `page` |
+| `get_listening` | What is playing now with the last songs, or the most played artists, songs and albums in a period, and what stands out from the usual | `when` |
+| `get_artist_plays` | How often an artist, song or album was played, since when, and the gigs | `name`, `when` |
+| `get_records` | The vinyl owned, the most played first. With `when`, what was on the turntable | `query`, `when`, `page` |
+| `get_music_races` | Who leads each scrobble race, by how much, and when it may turn | `race` |
 
 `when` takes words, such as `this week`, `i helga`, `last 30 days`, `upcoming`, `2026` or `2026-12-23`, and the
 server works out the dates in Oslo time. Search matches every word in any order, and folds letters,

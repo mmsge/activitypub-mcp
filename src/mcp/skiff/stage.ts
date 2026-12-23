@@ -11,10 +11,10 @@ import { dayName, list, MAX_ONE, oneLine, PAGE_SIZE, plural, type Item } from '.
 import { skiffTool, ToolError } from './tool.js'
 import { parseWhen, type Window } from './when.js'
 
-const QUERY_PAGE = z.number().int().min(1).max(100).optional().describe('2 for the next ten')
+export const PAGE = z.number().int().min(1).max(100).optional().describe('2 for the next ones')
 
-const osloDay = (d: Date): string => toOsloWallTime(d).slice(0, 10)
-const during = (w: Window): string => (w.from || w.to ? `, ${w.label}` : '')
+export const osloDay = (d: Date): string => toOsloWallTime(d).slice(0, 10)
+export const during = (w: Window): string => (w.from || w.to ? `, ${w.label}` : '')
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x) : [])
 
 /** A day against a window. A night is a date, so the window's ends are taken as Oslo dates. */
@@ -35,11 +35,11 @@ function windowed<T>(rows: T[], day: (t: T) => string | null, when: string | und
   return { w, hits }
 }
 
-function slice<T>(rows: T[], page: number): { shown: T[]; first: number; foot: string } {
-  const pages = Math.ceil(rows.length / PAGE_SIZE)
+export function slice<T>(rows: T[], page: number, size = PAGE_SIZE): { shown: T[]; first: number; foot: string } {
+  const pages = Math.ceil(rows.length / size)
   if (page > pages) throw new ToolError(`There ${pages === 1 ? 'is only 1 page' : `are only ${pages} pages`}. Ask for page ${pages}${pages > 1 ? ' or lower' : ''}.`)
-  const first = (page - 1) * PAGE_SIZE + 1
-  const shown = rows.slice(first - 1, first - 1 + PAGE_SIZE)
+  const first = (page - 1) * size + 1
+  const shown = rows.slice(first - 1, first - 1 + size)
   const left = rows.length - first + 1 - shown.length
   return { shown, first, foot: left > 0 ? `and ${left} more: page ${page + 1} of ${pages}` : '' }
 }
@@ -68,7 +68,7 @@ export interface Gig {
   sets: { artist: string | null; songs: Song[] }[]
 }
 
-async function loadGigs(): Promise<Gig[]> {
+export async function loadGigs(): Promise<Gig[]> {
   const rows = await getDb()
     .select({ ...getTableColumns(gigCatalog), rsvp: rsvpStatusExpr, reviews: reviewsExpr })
     .from(gigCatalog)
@@ -98,9 +98,9 @@ async function loadGigs(): Promise<Gig[]> {
 }
 
 const off = (g: Gig): boolean => g.concert === 'cancelled' || g.concert === 'postponed'
-const isAhead = (g: Gig, today: string): boolean => g.status !== 'attended' && !!g.date && g.date >= today
+export const isAhead = (g: Gig, today: string): boolean => g.status !== 'attended' && !!g.date && g.date >= today
 /** Been to: said so, or a ticket for a night that has passed. */
-const isSeen = (g: Gig, today: string): boolean =>
+export const isSeen = (g: Gig, today: string): boolean =>
   g.status === 'attended' || (!!g.date && g.date < today && g.status !== 'interested' && !off(g))
 
 const songsOf = (g: Gig): string[] => g.sets.flatMap((s) => s.songs.map((x) => x.title))
@@ -144,7 +144,7 @@ function nameOf(g: Gig, a?: Ask): string {
   return [made ? '' : `${g.title}:`, [who, where].filter(Boolean).join(', ') || (made ? 'unknown' : '')].filter(Boolean).join(' ')
 }
 
-function until(day: string, today: string): string {
+export function until(day: string, today: string): string {
   const n = Math.round((Date.parse(day) - Date.parse(today)) / 86_400_000)
   return n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`
 }
@@ -161,7 +161,7 @@ function gigLead(g: Gig, today: string): string {
 const findGigsShape = {
   query: z.string().optional().describe('Artist, venue, city, festival or song. Leave out for all'),
   when: z.string().optional().describe('Time, for example upcoming, this year, 2025 or 2026-12-15. Leave out for all'),
-  page: QUERY_PAGE,
+  page: PAGE,
 }
 
 type FindInput = { query?: string; when?: string; page?: number }
@@ -212,7 +212,7 @@ export function answerGigs(gigs: Gig[], input: FindInput, now = new Date()): str
     [foot, ...sums].filter(Boolean).join('\n'))
 }
 
-const row = (name: string, value: string): string => (value ? `${name}: ${value}` : '')
+export const row = (name: string, value: string): string => (value ? `${name}: ${value}` : '')
 
 function years(gigs: Gig[]): string {
   const counts = new Map<string, number>()
@@ -227,7 +227,7 @@ function closest(gigs: Gig[], today: string): string {
   return g ? `${dayName(g.date!)} ${nameOf(g)}` : 'undated'
 }
 
-const suggest = (names: string[], other: string): string => `try: ${names.length ? names.join(' or ') : other}`
+export const suggest = (names: string[], other: string): string => `try: ${names.length ? names.join(' or ') : other}`
 
 // ── get_gig ──────────────────────────────────────────────────────────────────
 
@@ -286,14 +286,20 @@ export function answerGig(gigs: Gig[], input: { gig: string }, now = new Date())
 const findTheatreShape = {
   query: z.string().optional().describe('Play, theatre, actor, writer or director. Leave out for all'),
   when: z.string().optional().describe('Time, for example this year, last month, 2025 or 2026-11. Leave out for all'),
-  page: QUERY_PAGE,
+  page: PAGE,
 }
 
 const CREDITS = ['actor', 'performer', 'playwright', 'orig_creator', 'director', 'composer', 'choreographer'] as const
 const peopleOf = (v: TheatreVisit): string[] => CREDITS.flatMap((k) => v[k])
 
 /** NeoDB joins the play's name and the staging's, so a title often comes twice. */
-export const playTitle = (t: string | null): string => (t ?? 'untitled').trim().replace(/^(.{4,}?) \1(?= |$)/, '$1')
+export function playTitle(t: string | null, places: string[] = []): string {
+  const title = (t ?? 'untitled').trim().replace(/^(.{4,}?) \1(?= |$)/, '$1')
+  // «Julekort Den Nationale Scene 2026» is the play, the theatre and the season.
+  const bare = title.replace(/ \d{4}$/, '')
+  const place = places.find((p) => p && bare.endsWith(` ${p}`))
+  return place ? bare.slice(0, -place.length).replace(/[\s,–-]+$/, '') || title : title
+}
 
 function visitItem(v: TheatreVisit, a: Ask, full: boolean): Item {
   const roles = v.cast as { name?: string; role?: string }[]
@@ -304,7 +310,7 @@ function visitItem(v: TheatreVisit, a: Ask, full: boolean): Item {
   const players = [...v.actor, ...v.performer]
   const asked = a.words.length ? players.filter((n) => hasOne(a.words, [n])) : []
   const cast = full ? [...new Set([...asked, ...players])].slice(0, 6) : asked.slice(0, 3)
-  const title = playTitle(v.title)
+  const title = playTitle(v.title, [...v.troupe, ...v.venue])
   const about = [
     [title, ...v.troupe.filter((t) => !title.includes(t)), ...v.venue].join(', '),
     v.status === 'dropped' ? 'left early' : '',

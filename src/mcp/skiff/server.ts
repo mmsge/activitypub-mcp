@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import pkg from '../../../package.json' with { type: 'json' }
+import { registerMusicTools } from './music.js'
 import { registerPostTools } from './posts.js'
 import { registerStageTools } from './stage.js'
 
@@ -12,5 +13,6 @@ export function createSkiffServer(): McpServer {
   const server = new McpServer({ name: 'ActivityPub', version: pkg.version })
   registerPostTools(server)
   registerStageTools(server)
+  registerMusicTools(server)
   return server
 }
