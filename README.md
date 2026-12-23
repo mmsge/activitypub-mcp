@@ -561,6 +561,8 @@ much for a small model. It calls no write function, and followers-only posts are
 | `get_artist_plays` | How often an artist, song or album was played, since when, and the gigs | `name`, `when` |
 | `get_records` | The vinyl owned, the most played first. With `when`, what was on the turntable | `query`, `when`, `page` |
 | `get_music_races` | Who leads each scrobble race, by how much, and when it may turn | `race` |
+| `find_train_trips` | The train trips taken or booked, by station, route, journey or operator. Counts only those that have left | `place`, `when`, `page` |
+| `get_train_totals` | Kilometres, trips and hours by train in a period, with the years, journeys and operators | `when` |
 
 `when` takes words, such as `this week`, `i helga`, `last 30 days`, `upcoming`, `2026` or `2026-12-23`, and the
 server works out the dates in Oslo time. Search matches every word in any order, and folds letters,

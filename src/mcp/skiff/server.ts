@@ -3,6 +3,7 @@ import pkg from '../../../package.json' with { type: 'json' }
 import { registerMusicTools } from './music.js'
 import { registerPostTools } from './posts.js'
 import { registerStageTools } from './stage.js'
+import { registerTrainTools } from './trains.js'
 
 /**
  * The server Skiff connects to, at /mcp/skiff: a few read-only tools with short text
@@ -14,5 +15,6 @@ export function createSkiffServer(): McpServer {
   registerPostTools(server)
   registerStageTools(server)
   registerMusicTools(server)
+  registerTrainTools(server)
   return server
 }

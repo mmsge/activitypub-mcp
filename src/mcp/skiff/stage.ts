@@ -24,7 +24,7 @@ function within(day: string | null, w: Window): boolean {
 }
 
 /** The window asked for, or the coming weekend, Friday or August when the latest one holds nothing. */
-function windowed<T>(rows: T[], day: (t: T) => string | null, when: string | undefined, now: Date): { w: Window; hits: T[] } {
+export function windowed<T>(rows: T[], day: (t: T) => string | null, when: string | undefined, now: Date): { w: Window; hits: T[] } {
   const w = parseWhen(when, now)
   const hits = rows.filter((r) => within(day(r), w))
   if (!hits.length) {

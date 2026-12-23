@@ -74,7 +74,8 @@ describe('the Skiff tools', async () => {
   it('are exactly these', () => {
     // A tool that writes must never be added here (ADR 0093).
     expect(tools.map((t) => t.name)).toEqual(['find_posts', 'get_top_posts', 'get_hashtags', 'find_gigs', 'get_gig', 'find_theatre',
-      'get_listening', 'get_artist_plays', 'get_records', 'get_music_races'])
+      'get_listening', 'get_artist_plays', 'get_records', 'get_music_races',
+      'find_train_trips', 'get_train_totals'])
     expect(client.getServerVersion()?.name).toBe('ActivityPub')
   })
 
