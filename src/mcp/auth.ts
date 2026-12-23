@@ -20,10 +20,23 @@ function wwwAuthenticate(error: string, description: string): string {
 }
 
 /**
- * Gate /mcp. Accepts EITHER a valid OAuth access token (used by browser/mobile
- * clients like claude.ai) OR the static REST_API_KEY (used by the Claude Code CLI
- * with `--header`). On failure, returns 401 with a WWW-Authenticate header that
- * triggers OAuth discovery. OAuth is always available, so /mcp is never public.
+ * The static key /mcp accepts, or null when there is none.
+ *
+ * Never REST_API_KEY, not even by way of an .env that gives both the same value: other
+ * sites hold that key to read public posts, and /mcp has the write tools and the
+ * followers-only posts (ADR 0092). An equal key fails closed.
+ */
+function mcpStaticKey(): string | null {
+  const key = config.MCP_API_KEY
+  if (!key || key === config.REST_API_KEY) return null
+  return key
+}
+
+/**
+ * Gate /mcp. Accepts EITHER a valid OAuth access token (used by claude.ai and any
+ * client that can log in) OR the static MCP_API_KEY (for clients that can only send
+ * a header). On failure, returns 401 with a WWW-Authenticate header that triggers
+ * OAuth discovery. OAuth is always available, so /mcp is never public.
  */
 export const requireMcpAuth = createMiddleware(async (c, next) => {
   if (c.req.method === 'OPTIONS') return next()
@@ -41,9 +54,10 @@ export const requireMcpAuth = createMiddleware(async (c, next) => {
   }
 
   // 2. Static shared secret (Bearer or X-API-Key), if configured.
-  if (config.REST_API_KEY) {
+  const staticKey = mcpStaticKey()
+  if (staticKey) {
     const provided = bearer ?? c.req.header('x-api-key')?.trim()
-    if (provided && safeEqual(provided, config.REST_API_KEY)) return next()
+    if (provided && safeEqual(provided, staticKey)) return next()
   }
 
   return c.json(
