@@ -132,4 +132,11 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
     expect(one).toContain('often with: #vy 1')
     expect(await hashtags({ tag: 'tog' })).toContain('similar: #togtut 2')
   })
+
+  it('counts the hashtags of one account', async () => {
+    expect(await hashtags({ account: 'mastodon' })).toMatch(/^Most used of 3 hashtags on mastodon, by/)
+    expect(await hashtags({ tag: 'togtut', account: 'mastodon' })).toContain('#togtut: 2 posts on mastodon')
+    expect(await hashtags({ tag: 'togtut', account: 'twitter' })).toBe('none: no posts tagged #togtut on twitter.\ntry: leave out account')
+    expect(await hashtags({ account: 'twitter' })).toBe('none: no hashtags on twitter.\ntry: leave out account')
+  })
 })

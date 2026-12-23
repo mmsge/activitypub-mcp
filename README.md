@@ -553,7 +553,7 @@ much for a small model. It calls no write function, and followers-only posts are
 |---|---|---|
 | `find_posts` | What was posted about something, or the newest posts | `query`, `when`, `account`, `page` |
 | `get_top_posts` | The posts with the most likes, boosts, replies, views or discussion | `when`, `by`, `account` |
-| `get_hashtags` | The most used hashtags, or how often one is used | `tag`, `when` |
+| `get_hashtags` | The most used hashtags, or how often one is used | `tag`, `when`, `account` |
 
 `when` takes words, such as `this week`, `i helga`, `last 30 days`, `2026` or `2026-12-23`, and the
 server works out the dates in Oslo time. Search matches every word in any order, and folds letters,
