@@ -101,6 +101,7 @@ Here is what each variable means:
 | `SESSION_SECRET` | Yes | A random 32-byte hex string (generate with the command below) |
 | `REST_API_KEY` | No | Key for the read-only REST API at `/api/v1` (blank ⇒ `503`). It opens nothing else; `/mcp` refuses it. Generate like `SESSION_SECRET`. |
 | `MCP_API_KEY` | No | Static key for `/mcp`, for a client that can only send a header. Opens everything there, writes and followers-only posts included. Blank, or equal to `REST_API_KEY`, leaves OAuth as the only way in. Generate like `SESSION_SECRET`. |
+| `SKIFF_MCP_KEY` | No | Key for `/mcp/skiff`, the read-only endpoint for the [Skiff app](#connecting-from-skiff). Opens nothing else. Blank, or equal to another key, keeps it closed (`503`). |
 | `LASTFM_API_KEY` | No | Last.fm API key ([create one](https://www.last.fm/api/account/create)). Enables scrobble ingestion. |
 | `LASTFM_USERNAME` | No | The Last.fm username whose scrobbles are ingested. Required alongside `LASTFM_API_KEY`. |
 | `LASTFM_SYNC_INTERVAL_SECONDS` | No | How often to poll Last.fm for new scrobbles, in seconds. Default `60`, minimum `15`. |
@@ -537,6 +538,26 @@ Or in an `.mcp.json` (project- or user-scoped):
   }
 }
 ```
+
+### Connecting from Skiff
+
+[Skiff](https://github.com/mmsge/skiff-android-mcp) is an Android chat app running Gemini Nano on
+the phone. It has its own endpoint, `https://yourdomain.com/mcp/skiff`: a few read-only tools with
+few arguments and short text answers, since 63 tools and answers of thousands of characters are too
+much for a small model. It calls no write function, and followers-only posts are marked as such.
+
+1. Make a key with `openssl rand -hex 32`, set it as `SKIFF_MCP_KEY` in `.env`, and restart.
+2. In Skiff, add a server named `ActivityPub` with that address and the key as its token.
+
+| Tool | Answers | Arguments |
+|---|---|---|
+| `find_posts` | What was posted about something, or the newest posts | `query`, `when`, `account`, `page` |
+| `get_top_posts` | The posts with the most likes, boosts, replies, views or discussion | `when`, `by`, `account` |
+| `get_hashtags` | The most used hashtags, or how often one is used | `tag`, `when` |
+
+`when` takes words, such as `this week`, `i helga`, `last 30 days`, `2026` or `2026-12-23`, and the
+server works out the dates in Oslo time. Search matches every word in any order, and folds letters,
+so `Sorgjerd` finds `Sørgjerd`. See [ADR 0093](docs/decision-records/0093-skiff-has-an-endpoint-of-its-own.md).
 
 ### Available tools
 

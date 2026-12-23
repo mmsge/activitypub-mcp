@@ -397,6 +397,21 @@ Rules not to "simplify" back:
   stored handles so neither needs a psql session. Unset falls back to accepted follows
   running Mastodon, so a deploy that configures nothing still walks.
 
+## The Skiff endpoint
+
+`/mcp/skiff` is a small second MCP server for the Skiff app and Gemini Nano, in `src/mcp/skiff/`,
+behind `SKIFF_MCP_KEY`. See ADR 0093.
+
+Rules not to "simplify" back:
+
+- **Never register a tool that writes, and never let another key in.** `endpoint.test.ts` pins the
+  tool list and refuses every other key.
+- **Answers are short text, not JSON.** A list stays under 2,000 characters (`MAX_LIST`). Returning
+  the handler's object, as `/mcp` does, fills Nano's context.
+- **Dates come in as words** through `parseWhen`. Asking the model for ISO dates gets wrong dates.
+- **`fold()` and `foldSql()` must agree.** Run the database tests after changing either, or any
+  query there: they are skipped without `SKIFF_TEST_DATABASE_URL` (an empty, migrated Postgres).
+
 ## Webhooks out
 
 This service wakes two others on the box when data lands, so neither has to wait out

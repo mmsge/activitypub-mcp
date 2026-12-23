@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, inArray, isNull, isNotNull, lt, or, sql } from 'drizzle-orm'
 import { config, getThreadActors } from '../config.js'
 import { getDb } from '../db/client.js'
 import { actors, follows, objects, threadNodes, threadRoots } from '../db/schema.js'
@@ -434,6 +434,9 @@ export async function loadLeaderboard(opts: {
   limit: number
   actorApIds: string[]
   days?: number
+  /** Only roots published in this window: from <= published < to. */
+  from?: Date | null
+  to?: Date | null
   publicOnly?: boolean
 }): Promise<LeaderboardRow[]> {
   if (opts.actorApIds.length === 0) return []
@@ -446,6 +449,8 @@ export async function loadLeaderboard(opts: {
   if (opts.days !== undefined) {
     conditions.push(gt(objects.publishedAt, sql`now() - make_interval(days => ${opts.days})`))
   }
+  if (opts.from) conditions.push(gte(objects.publishedAt, opts.from))
+  if (opts.to) conditions.push(lt(objects.publishedAt, opts.to))
   if (opts.publicOnly) conditions.push(eq(objects.visibility, 'public'))
 
   const primary = SORT_COLUMN[opts.sort]

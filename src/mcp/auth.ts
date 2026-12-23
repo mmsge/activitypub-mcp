@@ -1,14 +1,8 @@
 import { createMiddleware } from 'hono/factory'
-import { timingSafeEqual } from 'node:crypto'
 import { config } from '../config.js'
+import { safeEqual } from '../lib/safe-equal.js'
 import { verifyAccessToken } from '../oauth/store.js'
 import { resourceMetadataUrl } from '../oauth/metadata.js'
-
-function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a)
-  const bufB = Buffer.from(b)
-  return bufA.length === bufB.length && timingSafeEqual(bufA, bufB)
-}
 
 /**
  * Build the WWW-Authenticate header that points clients at our protected-resource
