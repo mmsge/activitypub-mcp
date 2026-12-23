@@ -29,17 +29,17 @@ const count = (place: string): number => matchTrips(TRIPS, place).trips.length
 describe('find_train_trips', () => {
   it('counts what has left, and names the next without counting it', () => {
     const text = find()
-    expect(text).toMatch(/^You have taken 5 train trips\. Newest first:\n1\. 2026-12-06 Sun 23:03: Oslo S to Bergen, arrives 06:23, 483 km, night train\./)
-    expect(text).toContain('next booked, not counted: 2027-03-19 Fri 23:01 Bergen to Oslo S')
+    expect(text).toMatch(/^You have taken 5 train trips\. Newest first:\n1\. 6 December 2026 23:03: Oslo S to Bergen, arrives 06:23, 483 km, night train\./)
+    expect(text).toContain('next booked, not counted: 19 March 2027 23:01 Bergen to Oslo S')
     expect(text).toContain('181 km, 12 min late.')
   })
 
   it('lists what is booked, soonest first', () => {
     for (const when of ['upcoming', 'neste', 'komande']) {
-      expect(find(undefined, when)).toMatch(/^2 train trips booked, soonest first:\n1\. 2027-03-19 Fri 23:01, in 86 days: Bergen to Oslo S/)
+      expect(find(undefined, when)).toMatch(/^2 train trips booked, soonest first:\n1\. 19 March 2027 23:01, in 86 days: Bergen to Oslo S/)
     }
     expect(find('neste togtur')).toMatch(/^2 train trips booked, soonest/)
-    expect(find(undefined, 'neste')).toContain('journeys: Unraveled Tour from 2027-03-19')
+    expect(find(undefined, 'neste')).toContain('journeys: Unraveled Tour from 19 March 2027')
   })
 
   it('reads a place as a station, a route, a journey or an operator', () => {
@@ -97,11 +97,11 @@ describe('find_train_trips', () => {
 describe('get_train_totals', () => {
   it('adds up what has left, and nothing booked', () => {
     const text = answerTotals(TRIPS, {}, NOW)
-    expect(text).toMatch(/^You have travelled 1379 km by train, on 5 trips, 18 hours and 3 minutes on board\.\nFirst trip: 2025-05-01 Thu, Ski to Skien/)
+    expect(text).toMatch(/^You have travelled 1379 km by train, on 5 trips, 18 hours and 3 minutes on the train\.\nFirst trip: 1 May 2025, Ski to Skien/)
     expect(text).toContain('Night trains: 1')
     expect(text).toContain('Ferries, part of the numbers above: 9 km')
     expect(text).toContain('Years, most km first: 2026 887 km on 3 trips, 2025 492 km on 2 trips')
-    expect(text).toContain('Next booked, not counted: 2027-03-19 Fri Bergen to Oslo S')
+    expect(text).toContain('Next booked, not counted: 19 March 2027 Bergen to Oslo S')
     expect(text).not.toContain('Stockholm')
     expect(text.length).toBeLessThanOrEqual(MAX_LIST)
   })
@@ -114,7 +114,7 @@ describe('get_train_totals', () => {
 
   it('says when all of it is still ahead', () => {
     for (const when of ['neste år', 'upcoming']) {
-      expect(answerTotals(TRIPS, { when }, NOW)).toMatch(/^Nothing travelled yet, .*\. Booked: 1051 km on 2 train trips, the first 2027-03-19 Fri, Bergen to Oslo S\.$/)
+      expect(answerTotals(TRIPS, { when }, NOW)).toMatch(/^Nothing travelled yet, .*\. Booked: 1051 km on 2 train trips, the first 19 March 2027, Bergen to Oslo S\.$/)
     }
   })
 })

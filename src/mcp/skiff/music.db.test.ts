@@ -45,17 +45,17 @@ describe.skipIf(!url)('the music tools in Postgres', async () => {
   it('knows what the needle is on', async () => {
     const text = await getListening({}, NOW)
     expect(text).toMatch(/^Playing now, on the turntable: Mine Right Now by Sigrid, from the record Sucker Punch by Sigrid, side A\./)
-    expect(text).toContain('1. 2026-12-23 Wed 11:00: Basic by Sigrid')
+    expect(text).toContain('1. 23 December 2026 11:00: Basic by Sigrid')
   })
 
   it('counts an artist in the period, and dates from all time', async () => {
-    expect(await getArtistPlays({ name: 'sigrid', when: 'today' }, NOW)).toMatch(/^You have played Sigrid 2 times, today \(2026-12-23\)\.\nFirst played ever: 2026-12-22 Tue/)
-    expect(await getArtistPlays({ name: 'lorde' }, NOW)).toMatch(/^You have played Lorde 1 time\.\nFirst played ever: 2019-05-01/)
+    expect(await getArtistPlays({ name: 'sigrid', when: 'today' }, NOW)).toMatch(/^You have played Sigrid 2 times, today \(2026-12-23\)\.\nFirst played ever: 22 December 2026/)
+    expect(await getArtistPlays({ name: 'lorde' }, NOW)).toMatch(/^You have played Lorde 1 time\.\nFirst played ever: 1 May 2019/)
   })
 
   it('knows what was on the turntable when the shelf is silent', async () => {
     shelf.error = 'timeout'
-    expect(await getRecords({ when: 'today' }, NOW)).toContain('1. 2026-12-23 Wed 16:50: Sucker Punch, Sigrid, side A')
+    expect(await getRecords({ when: 'today' }, NOW)).toContain('1. 23 December 2026 16:50: Sucker Punch, Sigrid, side A')
     await expect(getRecords({}, NOW)).rejects.toThrow("didn't answer")
   })
 

@@ -44,8 +44,8 @@ describe.skipIf(!url)('the stage tools in Postgres', async () => {
 
   it('counts live gigs, not hidden or deleted ones', async () => {
     const text = await findGigs({ query: 'kaizers' })
-    expect(text).toMatch(/^You have been to 2 gigs for "kaizers"\. Newest first:\n1\. 2024-05-01 Wed: Kaizers Orchestra with Punkdisko, Folken, Stavanger https:\/\/g\.example\/1/)
-    expect(text).toContain('still to come: 2999-05-01')
+    expect(text).toMatch(/^You have been to 2 gigs for "kaizers"\. Newest first:\n1\. 1 May 2024: Kaizers Orchestra with Punkdisko, Folken, Stavanger https:\/\/g\.example\/1/)
+    expect(text).toContain('still to come: 1 May 2999')
   })
 
   it('reads the setlist and the write-up', async () => {
@@ -55,7 +55,7 @@ describe.skipIf(!url)('the stage tools in Postgres', async () => {
 
   it('takes the night in Oslo, and no wishes', async () => {
     const text = await findTheatre({ query: 'nationale' })
-    expect(text).toMatch(/^1 theatre visit .*\n1\. 2026-01-25 Sun: Gitarmannen, Den Nationale Scene; with: Bjørn Willberg Andersen\. You wrote: Fint/)
+    expect(text).toMatch(/^1 theatre visit .*\n1\. 25 January 2026: Gitarmannen, Den Nationale Scene; with: Bjørn Willberg Andersen\. You wrote: Fint/)
     expect(await findTheatre({})).toMatch(/^1 theatre visit,? /)
   })
 })

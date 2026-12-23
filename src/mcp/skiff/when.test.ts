@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseWhen, WhenError } from './when.js'
+import { isoDays, parseWhen, WhenError } from './when.js'
 
 // Wednesday 23 December 2026, 13:00 in Oslo.
 const NOW = new Date('2026-12-23T12:00:00Z')
@@ -79,6 +79,15 @@ describe('parseWhen', () => {
       ['the weekend (2026-12-19 to 2026-12-20)', 'the coming weekend (2026-12-26 to 2026-12-27)'])
     expect([label('mars'), label('mars', true)]).toEqual(['2026-03-01 to 2026-03-31', '2027-03-01 to 2027-03-31'])
     expect(label('last weekend', true)).toBe('the weekend (2026-12-19 to 2026-12-20)')
+  })
+
+  it('reads a day the way the answers write it', () => {
+    for (const day of ['24 October 2026', '24. oktober 2026', '24. Okt. 2026', '2026-10-24']) {
+      expect(parseWhen(day, NOW).label, day).toBe('2026-10-24')
+    }
+    expect(isoDays('Kaizers 3. mai 2025 i Bergen')).toBe('Kaizers 2025-05-03 i Bergen')
+    expect(isoDays('24 stolar 2026')).toBe('24 stolar 2026')
+    expect(() => parseWhen('31 February 2026', NOW)).toThrow(WhenError)
   })
 
   it('refuses what it does not know, and says what works', () => {

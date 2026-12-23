@@ -78,7 +78,7 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
   })
 
   it('finds words without the letters, and in another form', async () => {
-    expect(await findPosts({ query: 'sorgjerd konsert' })).toMatch(/^1 post with "sorgjerd konsert", newest first:\n1\. 2026-11-21 Sat 21:00 mastodon: Konsert med/)
+    expect(await findPosts({ query: 'sorgjerd konsert' })).toMatch(/^1 post with "sorgjerd konsert", newest first:\n1\. 21 November 2026 21:00 mastodon: Konsert med/)
     const both = await findPosts({ query: 'Bergensbanen' })
     expect(both).toMatch(/^2 posts/)
     expect(both).toContain('mastodon, followers only: Berre for')
@@ -98,7 +98,7 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
   })
 
   it('narrows to an account and turns pages', async () => {
-    expect(await findPosts({ account: 'twitter' })).toMatch(/^1 post on twitter, newest first:\n1\. 2012/)
+    expect(await findPosts({ account: 'twitter' })).toMatch(/^1 post on twitter, newest first:\n1\. 1 May 2012/)
     const one = await findPosts({ query: 'serie' })
     expect(one).toMatch(/^12 posts in total with "serie"\. The newest of them:\n1\. /)
     expect(one).toMatch(/\nand 2 more: page 2 of 2$/)
@@ -121,7 +121,7 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
 
   it('names the most popular post when one count puts another first', async () => {
     const likes = await topPosts({ by: 'likes', when: '2023' })
-    expect(likes).toMatch(/^- Most popular, likes, boosts and replies together: 2023-02-01 .*18 likes, 13 boosts, 6 replies: Graf .*\nTop posts by likes, 2023 /)
+    expect(likes).toMatch(/^- Most popular, likes, boosts and replies together: 1 February 2023 .*18 likes, 13 boosts, 6 replies: Graf .*\nTop posts by likes, 2023 /)
     expect(likes).toMatch(/\n1\. .*20 likes, 6 boosts, 1 reply: Togspott/)
     expect(likes.match(/^\d+\. /gm)).toHaveLength(5)
     expect(await topPosts({ when: '2023' })).toMatch(/^Top posts by likes, boosts and replies together, 2023/)
@@ -142,7 +142,7 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
     expect(await hashtags({})).toMatch(/^Most used of 3 hashtags, by number of posts:\n1\. #togtut 2/)
     const one = await hashtags({ tag: '#TogTut', when: '2026' })
     expect(one).toContain('#togtut: 2 posts, 2026')
-    expect(one).toContain('first 2026-12-04 Fri, last 2026-12-05 Sat')
+    expect(one).toContain('first 4 December 2026, last 5 December 2026')
     expect(one).toContain('often with: #vy 1')
     expect(await hashtags({ tag: 'tog' })).toContain('similar: #togtut 2')
   })

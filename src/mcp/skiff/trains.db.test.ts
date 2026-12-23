@@ -29,11 +29,11 @@ describe.skipIf(!url)('the train tools in Postgres', async () => {
   })
 
   it('goes by the departure and not by the status, with the clock at the station', async () => {
-    expect(await findTrainTrips({}, NOW)).toMatch(/^You have taken 1 train trip\. Newest first:\n1\. 2026-12-06 Sun 23:03: Oslo S to Bergen, arrives 06:23/)
-    expect(await findTrainTrips({ when: 'upcoming' }, NOW)).toMatch(/^1 train trip booked, soonest first:\n1\. 2027-05-10 Mon 12:31, in 138 days: London St\. Pancras to Paris Nord, arrives 15:59/)
+    expect(await findTrainTrips({}, NOW)).toMatch(/^You have taken 1 train trip\. Newest first:\n1\. 6 December 2026 23:03: Oslo S to Bergen, arrives 06:23/)
+    expect(await findTrainTrips({ when: 'upcoming' }, NOW)).toMatch(/^1 train trip booked, soonest first:\n1\. 10 May 2027 12:31, in 138 days: London St\. Pancras to Paris Nord, arrives 15:59/)
   })
 
   it('adds up the trips taken', async () => {
-    expect(await getTrainTotals({ when: 'this year' }, NOW)).toMatch(/^You have travelled 100 km by train, this year .* on 1 trip, 7 hours and 20 minutes on board/)
+    expect(await getTrainTotals({ when: 'this year' }, NOW)).toMatch(/^You have travelled 100 km by train, this year .* on 1 trip, 7 hours and 20 minutes on the train/)
   })
 })

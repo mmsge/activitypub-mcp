@@ -9,7 +9,7 @@ import { getTheatre, type TheatreVisit } from '../tools/theatre.js'
 import { ask, has, hasOne, isOne, mostOf, near, yearOf, type Ask } from './match.js'
 import { dayName, list, MAX_ONE, oneLine, PAGE_SIZE, plural, type Item } from './text.js'
 import { skiffTool, ToolError } from './tool.js'
-import { parseWhen, type Window } from './when.js'
+import { isoDays, parseWhen, type Window } from './when.js'
 
 export const PAGE = z.number().int().min(1).max(100).optional().describe('2 for the next ones')
 
@@ -238,7 +238,7 @@ const getGigShape = {
 export function answerGig(gigs: Gig[], input: { gig: string }, now = new Date()): string {
   const today = osloDay(now)
   const all = gigs.filter((g) => isSeen(g, today) || isAhead(g, today))
-  const text = input.gig.trim()
+  const text = isoDays(input.gig.trim())
   const date = /\d{4}-\d{2}-\d{2}/.exec(text)?.[0]
   const byUrl = all.filter((g) => text.includes(g.url))
   const { query, when: year } = yearOf(text.replace(date ?? '', ' '), undefined)
@@ -257,7 +257,7 @@ export function answerGig(gigs: Gig[], input: { gig: string }, now = new Date())
   const ahead = hits.filter((g) => !isSeen(g, today)).reverse()
   const seen = hits.filter((g) => isSeen(g, today))
   const g = (a.ahead ? ahead[0] : undefined) ?? seen[0] ?? ahead[0]
-  const others = hits.filter((x) => x !== g && x.date).slice(0, 8).map((x) => x.date)
+  const others = hits.filter((x) => x !== g && x.date).slice(0, 8).map((x) => dayName(x.date!))
   const songs = g.sets.reduce((n, s) => n + s.songs.length, 0)
   const top = [
     `${gigLead(g, today)} ${nameOf(g, a)}`,

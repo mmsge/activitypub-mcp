@@ -23,15 +23,15 @@ describe('Skiff text helpers', () => {
   })
 
   it('writes the time in Oslo', () => {
-    expect(stamp('2026-12-04T05:44:02Z')).toBe('2026-12-04 Fri 06:44')
-    expect(stamp('2026-06-30T22:30:00Z')).toBe('2026-07-01 Wed 00:30')
+    expect(stamp('2026-12-04T05:44:02Z')).toBe('4 December 2026 06:44')
+    expect(stamp('2026-06-30T22:30:00Z')).toBe('1 July 2026 00:30')
   })
 
   it('keeps a full list of long posts inside the limit, and a short list nearly whole', () => {
-    const item = { before: '2026-12-04 Fri 06:44 bookwyrm, reply, followers only:', text: 'ord '.repeat(400), after: `https://skvip.lol/@markus/${'1'.repeat(18)}` }
+    const item = { before: '4 December 2026 06:44 bookwyrm, reply, followers only:', text: 'ord '.repeat(400), after: `https://skvip.lol/@markus/${'1'.repeat(18)}` }
     const ten = list('12 posts with "something long to search for" on bookwyrm, last 30 days:', Array(10).fill(item), 11, 'more: page 3 of 3')
     expect(ten.length).toBeLessThanOrEqual(MAX_LIST)
-    expect(ten).toContain('11. 2026')
+    expect(ten).toContain('\n11. ')
     expect(list('1 post:', [item]).length).toBeGreaterThan(600)
   })
 })
