@@ -225,6 +225,7 @@ async function discussions(w: Window, account: Account | undefined): Promise<str
 const hashtagsShape = {
   tag: z.string().optional().describe('One hashtag, for example TogTut. Leave out for the most used'),
   when: WHEN,
+  account: ACCOUNT,
 }
 
 interface TagRow extends Record<string, unknown> { tag: string; uses: string; first: string; last: string }
@@ -235,8 +236,9 @@ export async function hashtags(input: z.infer<z.ZodObject<typeof hashtagsShape>>
     SELECT DISTINCT o.id, o.published_at, lower(ltrim(t->>'name', '#')) AS tag
     ${FROM_POSTS} CROSS JOIN LATERAL jsonb_array_elements(
       CASE WHEN jsonb_typeof(o.tags) = 'array' THEN o.tags ELSE '[]'::jsonb END) t
-    WHERE lower(t->>'type') = 'hashtag' AND ltrim(t->>'name', '#') <> '' AND ${own(w, undefined)}`
+    WHERE lower(t->>'type') = 'hashtag' AND ltrim(t->>'name', '#') <> '' AND ${own(w, input.account)}`
   const day = (d: string): string => dayName(stamp(d).slice(0, 10))
+  const about = `${where(input.account)}${during(w)}`
   const db = getDb()
 
   const wanted = normalizeHashtag(input.tag ?? '').replace(/\s+/g, '')
@@ -244,8 +246,8 @@ export async function hashtags(input: z.infer<z.ZodObject<typeof hashtagsShape>>
     const rows = [...await db.execute<TagRow & { distinct_tags: string }>(sql`
       WITH u AS (${uses}) SELECT tag, count(*) AS uses, (SELECT count(DISTINCT tag) FROM u) AS distinct_tags
       FROM u GROUP BY tag ORDER BY count(*) DESC, tag LIMIT 15`)]
-    if (!rows.length) return `none: no hashtags${during(w)}.\ntry: a longer time, or leave out when`
-    return [`Most used of ${plural(n(rows[0].distinct_tags), 'hashtag')}${during(w)}, by number of posts:`,
+    if (!rows.length) return `none: no hashtags${about}.\ntry: ${w.from || w.to ? 'a longer time, or leave out when' : 'leave out account'}`
+    return [`Most used of ${plural(n(rows[0].distinct_tags), 'hashtag')}${about}, by number of posts:`,
       ...rows.map((r, i) => `${i + 1}. #${r.tag} ${r.uses}`)].join('\n')
   }
 
@@ -259,14 +261,15 @@ export async function hashtags(input: z.infer<z.ZodObject<typeof hashtagsShape>>
       GROUP BY tag ORDER BY count(*) DESC, tag LIMIT 5`)]
     const hint = near.length
       ? `similar: ${near.map((r) => `#${r.tag} ${r.uses}`).join(', ')}`
-      : w.from || w.to ? 'try: a longer time, or leave out when' : 'try: find_posts with the word'
-    return `none: no posts tagged #${oneLine(wanted, 60)}${during(w)}.\n${hint}`
+      : w.from || w.to ? 'try: a longer time, or leave out when'
+        : input.account ? 'try: leave out account' : 'try: find_posts with the word'
+    return `none: no posts tagged #${oneLine(wanted, 60)}${about}.\n${hint}`
   }
   const withIt = [...await db.execute<TagRow>(sql`
     WITH u AS (${uses}) SELECT b.tag, count(*) AS uses FROM u a JOIN u b ON b.id = a.id AND b.tag <> a.tag
     WHERE a.tag = ${wanted} GROUP BY b.tag ORDER BY count(*) DESC, b.tag LIMIT 5`)]
   return [
-    `#${hit.tag}: ${plural(n(hit.uses), 'post')}${during(w)}`,
+    `#${hit.tag}: ${plural(n(hit.uses), 'post')}${about}`,
     `first ${day(hit.first)}, last ${day(hit.last)}`,
     withIt.length ? `often with: ${withIt.map((r) => `#${r.tag} ${r.uses}`).join(', ')}` : '',
   ].filter(Boolean).join('\n')
