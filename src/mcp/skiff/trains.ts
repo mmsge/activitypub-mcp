@@ -159,13 +159,13 @@ function tripItem(t: Trip, now: Date): Item {
   return { before: `${dayName(dayOf(t))} ${t.leaves.slice(11)}${away}: ${about}.`, text }
 }
 
-/** "Unraveled Tour from 2027-03-19": the named journeys, without counts. */
+/** "Unraveled Tour from 19 March 2027": the named journeys, without counts. */
 function journeysOf(trips: Trip[]): string {
   const start = new Map<string, string>()
   for (const t of trips) {
     if (t.journey && (!start.has(t.journey) || dayOf(t) < start.get(t.journey)!)) start.set(t.journey, dayOf(t))
   }
-  return [...start].slice(0, 6).map(([name, day]) => `${name} from ${day}`).join(', ')
+  return [...start].slice(0, 6).map(([name, day]) => `${name} from ${dayName(day)}`).join(', ')
 }
 
 export function answerTrips(all: Trip[], input: FindInput, now = new Date()): string {
@@ -257,7 +257,7 @@ export function answerTotals(all: Trip[], input: { when?: string }, now = new Da
   const years = new Set(past.map((t) => t.leaves.slice(0, 4)))
   const oldest = past[past.length - 1]
   return [
-    `You have travelled ${kmOf(past)} km by train${during(w)}, on ${plural(past.length, 'trip')}, ${aboard(past)} on board.`,
+    `You have travelled ${kmOf(past)} km by train${during(w)}, on ${plural(past.length, 'trip')}, ${aboard(past)} on the train.`,
     w.from ? '' : `First trip: ${dayName(dayOf(oldest))}, ${oldest.from} to ${oldest.to}`,
     `Longest trip: ${longest.from} to ${longest.to}, ${longest.km ?? 0} km, ${dayName(dayOf(longest))}`,
     row('Night trains', String(past.filter((t) => t.night).length)),

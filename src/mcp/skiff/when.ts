@@ -34,6 +34,13 @@ const MONTHS = [
   /^jan(uary|uar)?$/, /^feb(ruary|ruar)?$/, /^mar(ch|s)?$/, /^apr(il)?$/, /^(may|mai)$/, /^jun[ei]?$/,
   /^jul[yi]?$/, /^aug(ust)?$/, /^sep(t|tember)?$/, /^o[ck]t(ober)?$/, /^nov(ember)?$/, /^de[cs](ember)?$/,
 ]
+/** "24. oktober 2026" as 2026-10-24, since that is how the answers write a day. */
+export const isoDays = (text: string): string =>
+  text.replace(/(?<!\d)(\d{1,2})\.? ([a-zæøå]+)\.? (\d{4})(?!\d)/gi, (all, d: string, name: string, y: string) => {
+    const m = MONTHS.findIndex((re) => re.test(name.toLowerCase()))
+    return m < 0 ? all : `${y}-${String(m + 1).padStart(2, '0')}-${d.padStart(2, '0')}`
+  })
+
 const DAYS = [
   /^(monday|mandag|mondag|m[åa]ndag)$/, /^(tuesday|tirsdag|tysdag)$/, /^(wednesday|onsdag)$/,
   /^(thursday|torsdag)$/, /^(friday|fredag)$/, /^(saturday|l[øo]rdag|laurdag)$/, /^(sunday|s[øo]ndag|sundag)$/,
@@ -70,7 +77,7 @@ const daysIn = (unit: string): number => /^d/.test(unit) ? 1 : /^(w|v|uk)/.test(
  * are the latest one unless [coming] asks for the next one.
  */
 export function parseWhen(input: string | undefined, now: Date = new Date(), fallback = 'all', coming = false): Window {
-  const text = (input?.trim() || fallback).toLowerCase().replace(/[.?!]+$/, '').replace(/\s+/g, ' ')
+  const text = isoDays((input?.trim() || fallback).toLowerCase().replace(/[.?!]+$/, '').replace(/\s+/g, ' '))
   const ahead = coming && !/^(last|sist|siste|f[øo]rre|forrige) /.test(text)
   const today = civil(toOsloWallTime(now).slice(0, 10))
   const [y, m] = [new Date(today).getUTCFullYear(), new Date(today).getUTCMonth()]

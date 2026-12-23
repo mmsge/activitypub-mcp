@@ -5,6 +5,7 @@ import { getBreakoutWeights } from '../../config.js'
 import { getDb } from '../../db/client.js'
 import { ARCHIVE_DOMAINS } from '../../lib/archive-actors.js'
 import { loadLeaderboard, resolveThreadActorsDetailed } from '../../lib/thread-store.js'
+import { toOsloWallTime } from '../../lib/oslo-time.js'
 import { normalizeHashtag } from '../tools/hashtag-stats.js'
 import {
   containsWord, fold, foldSql, list, oneLine, PAGE_SIZE, plural, queryWords, stamp, dayName, type Item, type Word,
@@ -253,7 +254,7 @@ export async function hashtags(input: z.infer<z.ZodObject<typeof hashtagsShape>>
     ${FROM_POSTS} CROSS JOIN LATERAL jsonb_array_elements(
       CASE WHEN jsonb_typeof(o.tags) = 'array' THEN o.tags ELSE '[]'::jsonb END) t
     WHERE lower(t->>'type') = 'hashtag' AND ltrim(t->>'name', '#') <> '' AND ${own(w, input.account)}`
-  const day = (d: string): string => dayName(stamp(d).slice(0, 10))
+  const day = (d: string): string => dayName(toOsloWallTime(new Date(d)).slice(0, 10))
   const about = `${where(input.account)}${during(w)}`
   const db = getDb()
 

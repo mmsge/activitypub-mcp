@@ -56,17 +56,25 @@ export function oneLine(text: string | null | undefined, max: number): string {
   return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`
 }
 
-/** "2026-12-04 Fri 06:44", in Oslo time. */
+/** "4 December 2026 06:44", in Oslo time. */
 export function stamp(d: Date | string | null): string {
   if (!d) return 'undated'
   const wall = toOsloWallTime(new Date(d))
   return `${dayName(wall.slice(0, 10))} ${wall.slice(11)}`
 }
 
-/** "2026-12-04 Fri", for a date with no time. */
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]
+
+/**
+ * "4 December 2026", for a date with no time. Never with the day of the week: Gemini Nano
+ * translated Wed as "torsdag" and Thu as "tirsdag", also when told to leave it out.
+ */
 export function dayName(isoDate: string): string {
-  const name = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(`${isoDate}T00:00:00Z`).getUTCDay()]
-  return `${isoDate} ${name}`
+  const [y, m, d] = isoDate.split('-').map(Number)
+  return `${d} ${MONTHS[m - 1]} ${y}`
 }
 
 export interface Item { before: string; text?: string | null; after?: string }

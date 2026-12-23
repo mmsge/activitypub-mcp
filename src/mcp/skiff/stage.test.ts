@@ -34,7 +34,7 @@ describe('find_gigs', () => {
   it('lists what is to come, soonest first, with the days left', () => {
     for (const when of ['upcoming', 'neste']) {
       expect(find(undefined, when)).toMatch(
-        /^3 gigs to come, soonest first:\n1\. 2027-01-08 Fri, in 16 days: Bastard Natt: Kaizers Orchestra, Folken, Stavanger https.*\n2\. .*Olivia Rodrigo with Grace Ives, Avicii Arena, Stockholm/)
+        /^3 gigs to come, soonest first:\n1\. 8 January 2027, in 16 days: Bastard Natt: Kaizers Orchestra, Folken, Stavanger https.*\n2\. .*Olivia Rodrigo with Grace Ives, Avicii Arena, Stockholm/)
     }
     expect(find('neste konsert')).toMatch(/^3 gigs to come/)
     expect(find('next Kaizers')).toMatch(/^1 gig to come for "kaizers"/)
@@ -42,8 +42,8 @@ describe('find_gigs', () => {
 
   it('counts what was seen, and keeps the booked one out of the count', () => {
     const text = find('Kaizers')
-    expect(text).toMatch(/^You have been to 3 gigs for "kaizers"\. Newest first:\n1\. 2026-10-24 Sat: Kaizers Orchestra with Punkdisko, Filmstudion, Göteborg /)
-    expect(text).toMatch(/\nstill to come: 2027-01-08 Fri, in 16 days: Bastard Natt/)
+    expect(text).toMatch(/^You have been to 3 gigs for "kaizers"\. Newest first:\n1\. 24 October 2026: Kaizers Orchestra with Punkdisko, Filmstudion, Göteborg /)
+    expect(text).toMatch(/\nstill to come: 8 January 2027, in 16 days: Bastard Natt/)
     // A write-up that names the band is not a time the band was seen.
     expect(text).not.toContain('Holiday Party')
   })
@@ -56,7 +56,7 @@ describe('find_gigs', () => {
 
   it('searches places, songs and at last the text', () => {
     expect(find('goteborg')).toMatch(/^You have been to 1 gig /)
-    expect(find('Kaizers Bergen')).toMatch(/^You have been to 1 gig .*\n1\. 2026-06-05/)
+    expect(find('Kaizers Bergen')).toMatch(/^You have been to 1 gig .*\n1\. 5 June 2026/)
     expect(find('170')).toMatch(/^You have heard "170" live at 2 gigs\./)
     expect(find('betre')).toMatch(/^You have been to 1 gig mentioning "betre"/)
   })
@@ -70,7 +70,7 @@ describe('find_gigs', () => {
 
   it('says what would have worked', () => {
     expect(find('Kaisers')).toBe('none: no gigs for "kaisers".\ntry: Kaizers Orchestra')
-    expect(find('Kaizers', '2019')).toMatch(/^none: .*\ntry: leave out when\. The nearest is 2027-01-08/)
+    expect(find('Kaizers', '2019')).toMatch(/^none: .*\ntry: leave out when\. The nearest is 8 January 2027/)
     expect(find('Metallica')).toContain('try: an artist, a venue or a city')
     expect(() => find('Kaizers', 'soonish')).toThrow('upcoming')
   })
@@ -92,17 +92,17 @@ describe('get_gig', () => {
   const get = (g: string, gigs = GIGS) => answerGig(gigs, { gig: g }, NOW)
 
   it('takes a date, an artist, both, a year or a link', () => {
-    for (const g of ['2026-10-24', 'Kaizers', 'Kaisers 2026-10-24', 'Kaizers Göteborg', 'siste Kaizers-konsert'.replace('-', ' '), GIGS[4].url]) {
-      expect(get(g), g).toMatch(/^2026-10-24 Sat: Kaizers Orchestra with Punkdisko/)
+    for (const g of ['2026-10-24', '24 October 2026', 'Kaizers 24. oktober 2026', 'Kaizers', 'Kaisers 2026-10-24', 'Kaizers Göteborg', 'siste Kaizers-konsert'.replace('-', ' '), GIGS[4].url]) {
+      expect(get(g), g).toMatch(/^24 October 2026: Kaizers Orchestra with Punkdisko/)
     }
-    expect(get('Kaizers 2004')).toMatch(/^2004-11-27/)
-    expect(get('neste Kaizers')).toMatch(/^2027-01-08 Fri, in 16 days: Bastard Natt/)
+    expect(get('Kaizers 2004')).toMatch(/^27 November 2004/)
+    expect(get('neste Kaizers')).toMatch(/^8 January 2027, in 16 days: Bastard Natt/)
   })
 
   it('gives the setlist, the write-up and the other dates', () => {
     const text = get('Kaizers')
     expect(text).toContain('You wrote: Fantastisk.\nSetlist, 2 songs:\n1. Begravelsespolka\n2. 170 (encore)\nhttps://')
-    expect(text).toContain('This is the latest that fits. The others: 2027-01-08, 2026-06-05, 2004-11-27')
+    expect(text).toContain('This is the latest that fits. The others: 8 January 2027, 5 June 2026, 27 November 2004')
     expect(get('2004-11-27')).toContain('You wrote nothing about it.\nThe setlist is not on record.')
     expect(get('2027-03-20')).not.toContain('You wrote')
   })
@@ -132,10 +132,10 @@ describe('find_theatre', () => {
 
   it('counts the visits to a theatre', () => {
     const text = see('Den Nationale Scene')
-    expect(text).toMatch(/^2 theatre visits for "den nationale scene", newest first:\n1\. 2026-11-25 Wed: 1349/)
+    expect(text).toMatch(/^2 theatre visits for "den nationale scene", newest first:\n1\. 25 November 2026: 1349/)
     expect(text).toContain('by: Dagfinn Lyngbø')
     expect(text).toContain('You wrote: Heilt fantastisk. https://neodb.example/1')
-    expect(text).toContain('2. 2026-01-24 Sat: Gitarmannen, Den Nationale Scene. You wrote')
+    expect(text).toContain('2. 24 January 2026: Gitarmannen, Den Nationale Scene. You wrote')
   })
 
   it('finds a person, with the part, and what was written', () => {
@@ -169,7 +169,7 @@ describe('find_theatre', () => {
     expect(playTitle('1349 – det kom et skip til Bjørgvin Den Nationale Scene 2026', [DNS])).toBe('1349 – det kom et skip til Bjørgvin')
     expect(playTitle('Den Nationale Scene', [DNS])).toBe('Den Nationale Scene')
     expect(playTitle('Sommaren 2026', [DNS])).toBe('Sommaren 2026')
-    expect(see('1349')).toContain('1. 2026-11-25 Wed: 1349 – det kom et skip, Den Nationale Scene;')
+    expect(see('1349')).toContain('1. 25 November 2026: 1349 – det kom et skip, Den Nationale Scene;')
   })
 })
 

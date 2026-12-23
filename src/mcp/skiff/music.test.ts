@@ -34,7 +34,7 @@ describe('get_listening', () => {
 
   it('says what is on, and the last songs in Oslo time', () => {
     expect(now({ playing: { track: 'River', artist: 'Maisie Peters' } })).toMatch(/^Playing now: River by Maisie Peters\.\n/)
-    expect(now({})).toBe('Nothing is playing now, as far as Last.fm knows.\nThe last songs played, newest first:\n1. 2026-12-23 Wed 16:57: Joy to the World by Mariah Carey')
+    expect(now({})).toBe('Nothing is playing now, as far as Last.fm knows.\nThe last songs played, newest first:\n1. 23 December 2026 16:57: Joy to the World by Mariah Carey')
     expect(now({ playing: undefined })).toContain('is unknown')
     expect(now({ recent: [] })).toContain('No songs are on record.')
   })
@@ -78,7 +78,7 @@ describe('get_artist_plays', () => {
   it('gives one count, since when, and the gigs last', () => {
     // plays is what falls in the period; the test rows say 5.
     const text = ask('Kaizers')
-    expect(text).toMatch(/^You have played Kaizers Orchestra 5 times\.\nFirst played ever: 2016-09-20 Tue\. Last played: 2026-12-22 Tue\.\nSongs: Maestro \(4\); KGB \(1\)\nAlbums: Maestro \(5\)\nSeen live at 2 gigs, the latest 2026-10-24 Sat, Folken, Stavanger\nNext gig: 2027-01-08 Fri/)
+    expect(text).toMatch(/^You have played Kaizers Orchestra 5 times\.\nFirst played ever: 20 September 2016\. Last played: 22 December 2026\.\nSongs: Maestro \(4\); KGB \(1\)\nAlbums: Maestro \(5\)\nSeen live at 2 gigs, the latest 24 October 2026, Folken, Stavanger\nNext gig: 8 January 2027/)
     expect(ask('kaizers orchestra', 'i år')).toMatch(/^You have played Kaizers Orchestra 5 times, this year \(/)
   })
 
@@ -99,7 +99,7 @@ describe('get_artist_plays', () => {
   })
 
   it('says when it was last, if not in the period', () => {
-    expect(ask('Taylor Swift', 'today')).toBe('none: you have not played Taylor Swift, today (2026-12-23).\ntry: leave out when. Last played 2026-12-20 Sun')
+    expect(ask('Taylor Swift', 'today')).toBe('none: you have not played Taylor Swift, today (2026-12-23).\ntry: leave out when. Last played 20 December 2026')
   })
 })
 
@@ -123,8 +123,8 @@ describe('get_records', () => {
     for (const q of [undefined, 'plater', 'my vinyl records']) {
       expect(get(q), q).toBe([
         'You own 3 records, the most played on the turntable first:',
-        '1. Merry Christmas, Mariah Carey (1994); played 2 times, last 2026-12-23 Wed',
-        '2. Edyf, Cerys Hafana (2020); played 1 time, last 2026-12-07 Mon',
+        '1. Merry Christmas, Mariah Carey (1994); played 2 times, last 23 December 2026',
+        '2. Edyf, Cerys Hafana (2020); played 1 time, last 7 December 2026',
         '3. take me home, Olivia Rodrigo (2020); single; signed; lent out; never played',
       ].join('\n'))
     }
@@ -137,11 +137,11 @@ describe('get_records', () => {
   it('counts two sides in one sitting as one play', () => {
     expect(get(undefined, 'today')).toBe([
       'You have played records 2 times, today (2026-12-23), newest first:',
-      '1. 2026-12-23 Wed 15:29: Merry Christmas, Mariah Carey, side A and B',
-      '2. 2026-12-23 Wed 10:00: Sucker Punch, Sigrid',
+      '1. 23 December 2026 15:29: Merry Christmas, Mariah Carey, side A and B',
+      '2. 23 December 2026 10:00: Sucker Punch, Sigrid',
     ].join('\n'))
     expect(get(undefined, 'this month')).toContain('Played most: Merry Christmas, Mariah Carey (2)')
-    expect(get('edyf', 'today')).toContain('The latest was 2026-12-07 Mon 19:00: Edyf')
+    expect(get('edyf', 'today')).toContain('The latest was 7 December 2026 19:00: Edyf')
   })
 
   it('pages a long shelf inside the limit', () => {
@@ -161,9 +161,9 @@ describe('get_music_races', () => {
   it('puts the race under way first, and says who leads', () => {
     expect(answerRaces(RACES, undefined, NOW)).toBe([
       'Going on: The Good Witch leads Florescence by 210 plays. Plays: The Good Witch 3234, Florescence 3024. Florescence has not been closing in the last 90 days.',
-      'Finished: Maisie Peters won over Taylor Swift, and took the lead 2026-08-13 Thu. Plays now: Maisie Peters 11638, Taylor Swift 10465.',
+      'Finished: Maisie Peters won over Taylor Swift, and took the lead 13 August 2026. Plays now: Maisie Peters 11638, Taylor Swift 10465.',
     ].join('\n'))
-    expect(answerRaces([{ ...RACES[1], closing: 2 }], 'florescence', NOW)).toContain('Florescence catches up around 2027-04-07 Wed')
+    expect(answerRaces([{ ...RACES[1], closing: 2 }], 'florescence', NOW)).toContain('Florescence catches up around 7 April 2027')
     expect(answerRaces(RACES, 'Taylor vs Maisie', NOW)).toMatch(/^Finished: [^\n]*$/)
     expect(answerRaces(RACES, 'Sigrid', NOW)).toContain('try: Taylor Swift vs Maisie Peters or The Good Witch vs Florescence')
     expect(answerRaces([], undefined, NOW)).toBe('none: no races are set up.')
