@@ -163,6 +163,14 @@ describe('find_theatre', () => {
     expect(playTitle('Paddington the Musical Paddington the Musical (West End)')).toBe('Paddington the Musical (West End)')
     expect(playTitle('Love Actually live in concert')).toBe('Love Actually live in concert')
   })
+
+  it('leaves the theatre and the season out of the title', () => {
+    expect(playTitle('Julekort på Lille DNS Den Nationale Scene 2026', [DNS])).toBe('Julekort på Lille DNS')
+    expect(playTitle('1349 – det kom et skip til Bjørgvin Den Nationale Scene 2026', [DNS])).toBe('1349 – det kom et skip til Bjørgvin')
+    expect(playTitle('Den Nationale Scene', [DNS])).toBe('Den Nationale Scene')
+    expect(playTitle('Sommaren 2026', [DNS])).toBe('Sommaren 2026')
+    expect(see('1349')).toContain('1. 2026-11-25 Wed: 1349 – det kom et skip, Den Nationale Scene;')
+  })
 })
 
 it('drops the words that only say what kind of thing is asked about', () => {
