@@ -59,6 +59,10 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
     await post({ text: 'Gammalt tog på Twitter', at: '2012-05-01T10:00:00Z', by: 'https://twitter.com/me', raw: { likes: { totalItems: 3 }, shares: { totalItems: 1 } } })
     await post({ text: 'Dansevideo', at: '2025-02-01T10:00:00Z', by: 'https://www.tiktok.com/@me', type: 'Video', raw: { likes: { totalItems: 12 }, tiktokArchive: { post: { views: 1500 } } } })
     for (let i = 0; i < 12; i++) await post({ text: `Serie nummer ${i}`, at: `2024-01-${String(i + 1).padStart(2, '0')}T10:00:00Z` })
+    await post({ text: 'Graf over norske', at: '2023-02-01T10:00:00Z', counts: [[18, 13, 6]] })
+    for (let i = 0; i < 5; i++) {
+      await post({ text: i ? `Likt ${i}` : 'Togspott', at: `2023-03-0${i + 1}T10:00:00Z`, counts: [[i ? 19 : 20, i ? 0 : 6, i ? 0 : 1]] })
+    }
     await db.execute(sql`INSERT INTO thread_roots (root_ap_id, actor_ap_id, root_status_id, origin, node_count, external_node_count, max_depth, external_participant_count)
       VALUES (${top}, ${M}, '2', 'skvip.example', 9, 7, 3, 4)`)
   })
@@ -96,8 +100,9 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
   it('narrows to an account and turns pages', async () => {
     expect(await findPosts({ account: 'twitter' })).toMatch(/^1 post on twitter, newest first:\n1\. 2012/)
     const one = await findPosts({ query: 'serie' })
-    expect(one).toMatch(/^12 posts/)
+    expect(one).toMatch(/^12 posts in total with "serie"\. Here are the newest 10:\n1\. /)
     expect(one).toContain('more: page 2 of 2')
+    expect(await findPosts({ query: 'serie', page: 2 })).toMatch(/^12 posts in total with "serie"\. Here are numbers 11 to 12:\n/)
     expect(await findPosts({ query: 'serie', page: 2 })).toMatch(/\n11\. .*nummer 1 .*\n12\. .*nummer 0 /)
     await expect(findPosts({ query: 'serie', page: 3 })).rejects.toThrow('only 2 pages')
   })
@@ -112,6 +117,15 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
     expect(text).toContain('A usual post gets 9 likes')
     expect(text).toMatch(/\n1\. .*9 likes, 3 boosts, 1 reply: Siste strekk/)
     expect(text).not.toContain('@ven')
+  })
+
+  it('names the most popular post when one count puts another first', async () => {
+    const likes = await topPosts({ by: 'likes', when: '2023' })
+    expect(likes).toMatch(/^- Most popular, likes, boosts and replies together: 2023-02-01 .*18 likes, 13 boosts, 6 replies: Graf .*\nTop posts by likes, 2023 /)
+    expect(likes).toMatch(/\n1\. .*20 likes, 6 boosts, 1 reply: Togspott/)
+    expect(likes.match(/^\d+\. /gm)).toHaveLength(5)
+    expect(await topPosts({ when: '2023' })).toMatch(/^Top posts by likes, boosts and replies together, 2023/)
+    expect(await topPosts({ by: 'likes', when: '2026-12' })).toMatch(/^Top posts by likes/)
   })
 
   it('reads the archives from the post itself', async () => {

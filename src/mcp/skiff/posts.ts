@@ -112,10 +112,15 @@ export async function findPosts(input: z.infer<z.ZodObject<typeof findPostsShape
     SELECT ${POST_COLUMNS} ${from} WHERE ${matches}
     ORDER BY o.published_at DESC, o.id DESC
     LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`)]
-  const head = `${plural(n(total), 'post')}${about}, newest first`
+  // A small model takes the length of the list for the total unless the two are told apart.
+  const first = (page - 1) * PAGE_SIZE + 1
+  const here = page === 1 ? `the newest ${rows.length}` : `numbers ${first} to ${first + rows.length - 1}`
+  const head = pages === 1
+    ? `${plural(n(total), 'post')}${about}, newest first`
+    : `${n(total)} posts in total${about}. Here are ${here}`
   const items: Item[] = rows.map((r) => ({ before: lead(r), text: r.text || '(no text)', after: r.url ?? '' }))
   const foot = page < pages ? `more: page ${page + 1} of ${pages}` : ''
-  return list(`${head}:`, items, (page - 1) * PAGE_SIZE + 1, foot)
+  return list(`${head}:`, items, first, foot)
 }
 
 /** Why nothing matched, and what would: which word is alone in failing, or the wider window. */
@@ -141,12 +146,13 @@ const RANKS = ['all', 'likes', 'boosts', 'replies', 'views', 'discussion'] as co
 
 const topPostsShape = {
   when: WHEN,
-  by: z.enum(RANKS).optional().describe('What to rank by. views is TikTok only, discussion is the longest threads'),
+  by: z.enum(RANKS).optional().describe('Leave out for the most popular. views is TikTok only, discussion is the longest threads'),
   account: ACCOUNT,
 }
 
 interface RankedRow extends PostRow {
   likes: unknown; boosts: unknown; replies: unknown; views: unknown; ranked: unknown; usual: unknown
+  place: unknown; overall: unknown
 }
 
 export async function topPosts(input: z.infer<z.ZodObject<typeof topPostsShape>>): Promise<string> {
@@ -171,24 +177,27 @@ export async function topPosts(input: z.infer<z.ZodObject<typeof topPostsShape>>
     : sql`SELECT max(es.favourites)::numeric AS likes, max(es.reblogs)::numeric AS boosts,
         max(es.replies)::numeric AS replies, NULL::numeric AS views
         FROM engagement_snapshots es WHERE es.status_ap_id = o.ap_id`
-  const rank = by === 'all'
-    ? sql`CASE WHEN c.likes IS NULL THEN NULL ELSE c.likes * ${n(g.favourites)}::numeric
+  const together = sql`CASE WHEN c.likes IS NULL THEN NULL ELSE c.likes * ${n(g.favourites)}::numeric
         + coalesce(c.boosts, 0) * ${n(g.reblogs)}::numeric + coalesce(c.replies, 0) * ${n(g.replies)}::numeric END`
-    : sql.raw(`c.${by}`)
+  const rank = by === 'all' ? together : sql.raw(`c.${by}`)
   const rows = [...await getDb().execute<RankedRow>(sql`
     WITH p AS (
-      SELECT ${POST_COLUMNS}, c.likes, c.boosts, c.replies, c.views, ${rank} AS ranked
+      SELECT ${POST_COLUMNS}, c.likes, c.boosts, c.replies, c.views, ${rank} AS ranked, ${together} AS together
       ${FROM_POSTS} CROSS JOIN LATERAL (${counts}) c
       WHERE ${own(w, account)} AND o.in_reply_to IS NULL
+    ), placed AS (
+      SELECT *, row_number() OVER (ORDER BY ranked DESC, published_at DESC) AS place,
+        row_number() OVER (ORDER BY together DESC NULLS LAST, published_at DESC) AS overall
+      FROM p WHERE ranked > 0
     )
     SELECT *, (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY likes) FROM p WHERE likes IS NOT NULL) AS usual
-    FROM p WHERE ranked > 0 ORDER BY ranked DESC, published_at DESC LIMIT 5`)]
+    FROM placed WHERE place <= 5 OR overall = 1 ORDER BY place`)]
 
   const about = `${where(account)}${during(w)}`
   if (!rows.length) {
     return `none: no posts with ${by === 'all' ? 'reactions' : by}${about}.\ntry: a longer time, for example this year or all`
   }
-  const items = rows.map((r): Item => {
+  const item = (r: RankedRow): Item => {
     const parts = [
       r.views != null ? plural(n(r.views), 'view') : '',
       plural(n(r.likes), 'like'),
@@ -196,9 +205,16 @@ export async function topPosts(input: z.infer<z.ZodObject<typeof topPostsShape>>
       r.replies != null ? plural(n(r.replies), 'reply', 'replies') : '',
     ].filter(Boolean)
     return { before: lead(r, parts.join(', ')), text: r.text || '(no text)', after: r.url ?? '' }
-  })
+  }
   const best = by === 'all' ? 'likes, boosts and replies together' : by
-  return list(`Top posts by ${best}${about}. A usual post gets ${plural(Math.round(n(rows[0].usual)), 'like')}:`, items)
+  const head = `Top posts by ${best}${about}. A usual post gets ${plural(Math.round(n(rows[0].usual)), 'like')}:`
+  // A small model often ranks by likes for "most popular", so the winner on all reactions goes along.
+  const winner = rows.find((r) => n(r.overall) === 1)
+  const above = by !== 'all' && by !== 'views' && winner && n(winner.place) !== 1 ? item(winner) : undefined
+  const note = above
+    ? `- Most popular, likes, boosts and replies together: ${above.before} ${oneLine(above.text, 120)} ${above.after}`.trimEnd() + '\n'
+    : ''
+  return list(note + head, rows.filter((r) => n(r.place) <= 5).map(item))
 }
 
 async function discussions(w: Window, account: Account | undefined): Promise<string> {
