@@ -112,14 +112,14 @@ export async function findPosts(input: z.infer<z.ZodObject<typeof findPostsShape
     SELECT ${POST_COLUMNS} ${from} WHERE ${matches}
     ORDER BY o.published_at DESC, o.id DESC
     LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`)]
-  // A small model takes the length of the list for the total unless the two are told apart.
+  // The total is the only count in this line: a small model told "the newest 10" gives 10 as the total.
   const first = (page - 1) * PAGE_SIZE + 1
-  const here = page === 1 ? `the newest ${rows.length}` : `numbers ${first} to ${first + rows.length - 1}`
   const head = pages === 1
     ? `${plural(n(total), 'post')}${about}, newest first`
-    : `${n(total)} posts in total${about}. Here are ${here}`
+    : `${n(total)} posts in total${about}. ${page === 1 ? 'The newest of them' : 'More of them'}`
   const items: Item[] = rows.map((r) => ({ before: lead(r), text: r.text || '(no text)', after: r.url ?? '' }))
-  const foot = page < pages ? `more: page ${page + 1} of ${pages}` : ''
+  const left = n(total) - first - rows.length + 1
+  const foot = left > 0 ? `and ${left} more: page ${page + 1} of ${pages}` : ''
   return list(`${head}:`, items, first, foot)
 }
 

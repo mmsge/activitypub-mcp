@@ -100,9 +100,9 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
   it('narrows to an account and turns pages', async () => {
     expect(await findPosts({ account: 'twitter' })).toMatch(/^1 post on twitter, newest first:\n1\. 2012/)
     const one = await findPosts({ query: 'serie' })
-    expect(one).toMatch(/^12 posts in total with "serie"\. Here are the newest 10:\n1\. /)
-    expect(one).toContain('more: page 2 of 2')
-    expect(await findPosts({ query: 'serie', page: 2 })).toMatch(/^12 posts in total with "serie"\. Here are numbers 11 to 12:\n/)
+    expect(one).toMatch(/^12 posts in total with "serie"\. The newest of them:\n1\. /)
+    expect(one).toMatch(/\nand 2 more: page 2 of 2$/)
+    expect(await findPosts({ query: 'serie', page: 2 })).toMatch(/^12 posts in total with "serie"\. More of them:\n/)
     expect(await findPosts({ query: 'serie', page: 2 })).toMatch(/\n11\. .*nummer 1 .*\n12\. .*nummer 0 /)
     await expect(findPosts({ query: 'serie', page: 3 })).rejects.toThrow('only 2 pages')
   })
