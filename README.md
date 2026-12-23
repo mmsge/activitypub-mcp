@@ -99,7 +99,8 @@ Here is what each variable means:
 | `FOLLOW_ACTORS` | Yes | Comma-separated list of handles to follow (see below) |
 | `ADMIN_PASSWORD_HASH` | Yes | The bcrypt hash you generated in step 3 |
 | `SESSION_SECRET` | Yes | A random 32-byte hex string (generate with the command below) |
-| `REST_API_KEY` | No | Shared secret for header-based access. Required to enable the read-only REST API at `/api/v1` (blank ⇒ `503`). Also accepted as a static-header credential for `/mcp` (the CLI/Desktop path); blank just disables that path — `/mcp` stays protected by OAuth. Generate like `SESSION_SECRET`. |
+| `REST_API_KEY` | No | Key for the read-only REST API at `/api/v1` (blank ⇒ `503`). It opens nothing else; `/mcp` refuses it. Generate like `SESSION_SECRET`. |
+| `MCP_API_KEY` | No | Static key for `/mcp`, for a client that can only send a header. Opens everything there, writes and followers-only posts included. Blank, or equal to `REST_API_KEY`, leaves OAuth as the only way in. Generate like `SESSION_SECRET`. |
 | `LASTFM_API_KEY` | No | Last.fm API key ([create one](https://www.last.fm/api/account/create)). Enables scrobble ingestion. |
 | `LASTFM_USERNAME` | No | The Last.fm username whose scrobbles are ingested. Required alongside `LASTFM_API_KEY`. |
 | `LASTFM_SYNC_INTERVAL_SECONDS` | No | How often to poll Last.fm for new scrobbles, in seconds. Default `60`, minimum `15`. |
@@ -481,13 +482,13 @@ a valid one get `401`:
    header). The server is a self-contained OAuth authorization server: it advertises discovery
    metadata, supports Dynamic Client Registration, and gates the login/consent step behind your
    **admin password** (`ADMIN_PASSWORD_HASH`). See [OAuth flow](#oauth-flow) below.
-2. **Static `REST_API_KEY`** — for the Claude Code **CLI** and Claude **Desktop**, which can send
-   a header. Same secret that gates the REST API, sent as `Authorization: Bearer <REST_API_KEY>`
-   or `X-API-Key: <REST_API_KEY>`.
+2. **Static `MCP_API_KEY`** — for a client that can only send a header, as
+   `Authorization: Bearer <MCP_API_KEY>` or `X-API-Key: <MCP_API_KEY>`.
 
-`REST_API_KEY` is optional: with it unset, the static-header path is simply disabled and OAuth
-remains the way in. (Unlike the REST API, the MCP endpoint does **not** 503 when the key is
-unset, because OAuth always protects it.)
+`MCP_API_KEY` is optional: with it unset, OAuth is the only way in. `REST_API_KEY` is refused
+here, and an `MCP_API_KEY` with the same value is ignored, because other sites hold the REST key
+while `/mcp` has write tools and followers-only posts. See
+[ADR 0092](docs/decision-records/0092-the-rest-key-does-not-open-mcp.md).
 
 ### Connecting from the claude.ai app (web / mobile)
 
@@ -508,16 +509,22 @@ password to approve, and the connection completes. No keys to copy.
 
 ### Connecting from Claude Code (CLI) or Claude Desktop
 
-These can send a static header, so use `REST_API_KEY` (replace `<REST_API_KEY>` with the value
-from your `.env`):
+Claude Code can log in with OAuth. Add the server, then run `/mcp` in Claude Code and choose
+**Authenticate**:
+
+```bash
+claude mcp add --transport http activitypub https://yourdomain.com/mcp
+```
+
+For a client that can only send a header, set `MCP_API_KEY` in your `.env` and send that:
 
 ```bash
 claude mcp add --transport http activitypub \
   https://yourdomain.com/mcp \
-  --header "Authorization: Bearer <REST_API_KEY>"
+  --header "Authorization: Bearer <MCP_API_KEY>"
 ```
 
-Or add it directly to an `.mcp.json` (project- or user-scoped):
+Or in an `.mcp.json` (project- or user-scoped):
 
 ```json
 {
@@ -525,7 +532,7 @@ Or add it directly to an `.mcp.json` (project- or user-scoped):
     "activitypub": {
       "type": "http",
       "url": "https://yourdomain.com/mcp",
-      "headers": { "Authorization": "Bearer <REST_API_KEY>" }
+      "headers": { "Authorization": "Bearer <MCP_API_KEY>" }
     }
   }
 }

@@ -30,6 +30,10 @@ const schema = z.object({
   ADMIN_PASSWORD_HASH: z.string().min(1),
   SESSION_SECRET: z.string().min(32),
   REST_API_KEY: z.string().default(''),
+  // Optional static key for /mcp, for a client that can only send a header. Separate from
+  // REST_API_KEY on purpose: other sites hold that one, and /mcp can write and reads
+  // followers-only posts (ADR 0092). Empty, or equal to REST_API_KEY, leaves OAuth only.
+  MCP_API_KEY: z.string().default(''),
   // The one key that may WRITE a vinyl play over HTTP (`POST /vinyl/plays`, ADR 0079).
   // Separate from REST_API_KEY on purpose: that key is read-only and is held by the sites
   // that republish the archive. Empty leaves the route closed (503).

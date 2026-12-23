@@ -7,7 +7,7 @@ import { logger } from '../lib/logger.js'
 const app = new Hono()
 
 // Gate the MCP endpoint: a valid OAuth access token (browser/mobile clients) or
-// the static REST_API_KEY (Claude Code CLI). Runs before the handler, so
+// the static MCP_API_KEY (header-only clients). Runs before the handler, so
 // unauthenticated requests get 401 (with a WWW-Authenticate header that triggers
 // OAuth discovery) and never reach the MCP server or transport.
 app.use('/mcp', requireMcpAuth)
