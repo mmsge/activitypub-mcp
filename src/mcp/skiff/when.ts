@@ -50,13 +50,28 @@ const WORD = {
   lastMonth: /^(last month|previous month|f[øo]rre m[åa]nad|forrige m[åa]ned|sist m[åa]nad|sist m[åa]ned)$/,
   year: /^(this year|year|i [åa]r|dette [åa]ret)$/,
   lastYear: /^(last year|previous year|i fjor|fjor[åa]ret|f[øo]rre [åa]r|forrige [åa]r)$/,
+  upcoming: /^(upcoming|coming|next|future|planned|booked|neste|komande|kommende|framover|fremover)$/,
+  tomorrow: /^(tomorrow|i ?morgon|i ?morgen)$/,
+  nextWeek: /^(next week|(neste|komande|kommende) (veke|veka|uke|uka|uken))$/,
+  nextWeekend: /^(next weekend|(neste|komande|kommende) (helg|helga|helgen))$/,
+  nextMonth: /^(next month|(neste|komande|kommende) (m[åa]nad|m[åa]ned))$/,
+  nextYear: /^(next year|(neste|komande|kommende) [åa]r|til neste [åa]r)$/,
 }
 
-const LAST_N = /^(?:the )?(?:last|past|siste|dei siste|de siste) (\d{1,4}) (day|days|dag|dagar|dager|week|weeks|veke|veker|uke|uker|month|months|m[åa]nad|m[åa]nader|m[åa]ned|m[åa]neder|year|years|[åa]r)$/
+const UNIT = '(day|days|dag|dagar|dager|week|weeks|veke|veker|uke|uker|month|months|m[åa]nad|m[åa]nader|m[åa]ned|m[åa]neder|year|years|[åa]r)'
+const NEXT_N = new RegExp(`^(?:the |dei |de )?(?:next|coming|neste|komande|kommende) (\\d{1,4}) ${UNIT}$`)
 
-/** The windows the tools look back through: posts, plays and trips already made. */
-export function parseWhen(input: string | undefined, now: Date = new Date(), fallback = 'all'): Window {
+const LAST_N = new RegExp(`^(?:the )?(?:last|past|siste|dei siste|de siste) (\\d{1,4}) ${UNIT}$`)
+
+const daysIn = (unit: string): number => /^d/.test(unit) ? 1 : /^(w|v|uk)/.test(unit) ? 7 : /^m/.test(unit) ? 30 : 365
+
+/**
+ * The window that [input] names. "Weekend", "Friday" and "August" can each mean two, and
+ * are the latest one unless [coming] asks for the next one.
+ */
+export function parseWhen(input: string | undefined, now: Date = new Date(), fallback = 'all', coming = false): Window {
   const text = (input?.trim() || fallback).toLowerCase().replace(/[.?!]+$/, '').replace(/\s+/g, ' ')
+  const ahead = coming && !/^(last|sist|siste|f[øo]rre|forrige) /.test(text)
   const today = civil(toOsloWallTime(now).slice(0, 10))
   const [y, m] = [new Date(today).getUTCFullYear(), new Date(today).getUTCMonth()]
   const weekday = (new Date(today).getUTCDay() + 6) % 7 // Monday is 0
@@ -67,6 +82,15 @@ export function parseWhen(input: string | undefined, now: Date = new Date(), fal
   if (WORD.yesterday.test(text)) return span(today - DAY, today, 'yesterday')
   if (WORD.week.test(text)) return span(monday, monday + 7 * DAY, 'this week')
   if (WORD.lastWeek.test(text)) return span(monday - 7 * DAY, monday, 'last week')
+  if (WORD.upcoming.test(text)) return { from: midnight(today), to: null, label: 'upcoming' }
+  if (WORD.tomorrow.test(text)) return span(today + DAY, today + 2 * DAY, 'tomorrow')
+  if (WORD.nextWeek.test(text)) return span(monday + 7 * DAY, monday + 14 * DAY, 'next week')
+  if (WORD.nextMonth.test(text)) return span(monthStart(y, m + 1), monthStart(y, m + 2), 'next month')
+  if (WORD.nextYear.test(text)) return span(monthStart(y + 1, 0), monthStart(y + 2, 0), 'next year')
+  if (WORD.nextWeekend.test(text) || (ahead && WORD.weekend.test(text) && weekday < 5)) {
+    const saturday = monday + (weekday < 5 ? 5 : 12) * DAY
+    return span(saturday, saturday + 2 * DAY, 'the coming weekend')
+  }
   if (WORD.weekend.test(text)) {
     // The weekend under way, else the one that was. Next weekend holds no posts yet.
     const saturday = weekday >= 5 ? monday + 5 * DAY : monday - 2 * DAY
@@ -80,13 +104,18 @@ export function parseWhen(input: string | undefined, now: Date = new Date(), fal
   const back = LAST_N.exec(text)
   if (back) {
     const n = Number(back[1])
-    const days = /^(d)/.test(back[2]) ? 1 : /^(w|v|uk)/.test(back[2]) ? 7 : /^(m)/.test(back[2]) ? 30 : 365
-    if (n > 0) return span(today + DAY - n * days * DAY, today + DAY, text)
+    if (n > 0) return span(today + DAY - n * daysIn(back[2]) * DAY, today + DAY, text)
   }
+  const on = NEXT_N.exec(text)
+  if (on && Number(on[1]) > 0) return span(today, today + Number(on[1]) * daysIn(on[2]) * DAY, text)
 
-  const day = DAYS.findIndex((re) => re.test(text.replace(/^(on|p[åa]|last|sist) /, '')))
+  const forward = ahead || /^(next|neste|komande|kommende) /.test(text)
+  const bare = text.replace(/^(on|p[åa]|last|sist|next|neste|komande|kommende) /, '')
+  const day = DAYS.findIndex((re) => re.test(bare))
   if (day >= 0) {
-    const d = today - ((weekday - day + 7) % 7) * DAY
+    const d = forward
+      ? today + (((day - weekday + 6) % 7) + 1) * DAY
+      : today - ((weekday - day + 7) % 7) * DAY
     return span(d, d + DAY, text)
   }
 
@@ -102,16 +131,17 @@ export function parseWhen(input: string | undefined, now: Date = new Date(), fal
   const year = /^(?:in |i )?(\d{4})$/.exec(text)
   if (year && +year[1] >= 1900 && +year[1] <= 2100) return span(monthStart(+year[1], 0), monthStart(+year[1] + 1, 0), year[1])
 
-  const named = /^(?:in |i )?([a-zæøå]+)\.?(?: (\d{4}))?$/.exec(text)
+  const named = /^(?:in |i |til )?([a-zæøå]+)\.?(?: (\d{4}))?$/.exec(bare)
   const month = named ? MONTHS.findIndex((re) => re.test(named[1])) : -1
   if (named && month >= 0) {
     // "August" with no year is the latest August that has begun.
-    const yy = named[2] ? +named[2] : month <= m ? y : y - 1
+    const latest = month <= m ? y : y - 1
+    const yy = named[2] ? +named[2] : forward ? latest + 1 : latest
     return span(monthStart(yy, month), monthStart(yy, month + 1))
   }
 
   throw new WhenError(
-    `"${input}" is not a time this tool knows. Use today, this week, weekend, last 30 days, 2026, 2026-12 or 2026-12-23.`,
+    `"${input}" is not a time this tool knows. Use today, this week, weekend, last 30 days, upcoming, 2026, 2026-12 or 2026-12-23.`,
   )
 }
 
