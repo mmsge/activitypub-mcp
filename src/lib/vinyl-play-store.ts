@@ -10,7 +10,7 @@ import type { LogVinylPlayInput } from '../mcp/tools/vinyl-plays.js'
 import { notifyMsgeDebounced } from './msge-webhook.js'
 import {
   NEARBY_MS, OPEN_PLAY_MS, albumRuleWindow, completeness, completenessLabel, countPlays, inAlbumRule,
-  playMembers, playSpan, sideTracks, suggestScrobbles,
+  playMembers, playSpan, sameAlbum, sideTracks, suggestScrobbles,
   type Member, type PlayLink, type PlayScrobble, type PlayShape, type Suggestion, type TakenBy,
 } from './vinyl-play-tracks.js'
 
@@ -54,7 +54,8 @@ async function albumRuleFor(playIds: string[]): Promise<Map<string, PlayScrobble
     .select({ playId: vinylPlays.id, s: scrobbleCols })
     .from(vinylPlays)
     .innerJoin(scrobbles, and(
-      eq(scrobbles.albumName, vinylPlays.albumName),
+      // Case-insensitive, as sameAlbum is: Last.fm and Tekaren capitalise titles differently.
+      sql`lower(${scrobbles.albumName}) = lower(${vinylPlays.albumName})`,
       // Cut to the second, as albumRuleWindow does: Last.fm stamps whole seconds.
       sql`${scrobbles.playedAt} >= date_trunc('second', ${vinylPlays.startedAt})`,
       sql`${scrobbles.playedAt} <= coalesce(${vinylPlays.endedAt}, ${vinylPlays.startedAt} + interval '2 hours')`,
@@ -383,7 +384,7 @@ async function mergeTransaction(input: LogVinylPlayInput, playIds: string[]): Pr
   const db = getDb()
   return db.transaction(async (tx) => {
     const existing = playIds.length ? await tx.select().from(vinylPlays).where(inArray(vinylPlays.id, playIds)) : []
-    const wrong = existing.find((p) => p.albumName !== input.album)
+    const wrong = existing.find((p) => !sameAlbum(p.albumName, input.album))
     if (wrong) return { ok: false as const, message: `Avspelinga ${wrong.albumName} er ikkje same album. Ingenting er endra.` }
     const note = existing.find((p) => p.note)?.note ?? null
     const copy = input.tekaren_record_copy_id ?? existing.find((p) => p.tekarenRecordCopyId != null)?.tekarenRecordCopyId ?? null

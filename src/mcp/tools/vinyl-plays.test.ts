@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
+import { loggedPlayFor,
   finaleAlbumUrl,
   getVinylPlaysSchema,
   logVinylPlaySchema,
@@ -90,5 +90,24 @@ describe('getVinylPlaysSchema and deleteVinylPlaySchema', () => {
   it('needs a uuid to delete', () => {
     expect(() => deleteVinylPlaySchema.parse({ id: '1' })).toThrow()
     expect(deleteVinylPlaySchema.parse({ id: '7f0c1a8e-2b7d-4c55-9e0a-3f1b2c4d5e6f' }).id).toBeTruthy()
+  })
+})
+
+describe('loggedPlayFor', () => {
+  // 25 December 2026: the side was logged with Tekaren's spelling and scrobbled with
+  // Last.fm's, so the finder offered to log it a second time.
+  const play = {
+    id: 'a', album: 'Songs in the Key of Springfield',
+    startedAt: new Date('2026-12-25T08:56:24.518Z'), endedAt: new Date('2026-12-25T09:09:48.518Z'),
+  }
+  const run = (album: string, iso: string) => ({ album, startedAt: new Date(iso) })
+
+  it('finds the play when the album differs only in case', () => {
+    expect(loggedPlayFor(run('Songs In The Key Of Springfield', '2026-12-25T08:56:24Z'), [play])).toBe(play)
+  })
+
+  it('leaves another edition, or a play at another time, unlogged', () => {
+    expect(loggedPlayFor(run('Songs In The Key Of Springfield (Deluxe)', '2026-12-25T08:56:24Z'), [play])).toBeUndefined()
+    expect(loggedPlayFor(run('Songs In The Key Of Springfield', '2026-12-25T12:00:00Z'), [play])).toBeUndefined()
   })
 })
