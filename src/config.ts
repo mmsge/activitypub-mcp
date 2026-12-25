@@ -41,6 +41,10 @@ const schema = z.object({
   // Separate from REST_API_KEY on purpose: that key is read-only and is held by the sites
   // that republish the archive. Empty leaves the route closed (503).
   VINYL_LOG_KEY: z.string().default(''),
+  // The key the B-sida app on the phone sends to `/vinyl/app` (ADR 0094). Opens that and
+  // nothing else, so a lost phone costs one key. Empty, or equal to another key here, keeps
+  // the routes closed (503).
+  VINYL_APP_KEY: z.string().default(''),
   // Tekaren, the record shelf (its ADR 0067). The vinyl finder reads the owned records and
   // their tracklists from it to suggest plays of records Markus owns, singles included.
   // Reached on the bridge gateway on the box. An empty key leaves the finder without it:

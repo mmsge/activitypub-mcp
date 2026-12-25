@@ -1,0 +1,82 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const keys: Record<string, string> = {}
+vi.mock('../config.js', async () => {
+  const real = await vi.importActual<typeof import('../config.js')>('../config.js')
+  return { ...real, config: new Proxy(real.config, { get: (t, p) => (p in keys ? keys[p as string] : (t as any)[p]) }) }
+})
+vi.mock('../lib/tekaren.js', () => ({ fetchOwnedRecords: async () => ({ records: [], error: 'nede' }), resetOwnedRecordsCache: () => {} }))
+vi.mock('../mcp/tools/vinyl-shelf.js', async () => ({
+  ...await vi.importActual<object>('../mcp/tools/vinyl-shelf.js'), allPlays: async () => [],
+}))
+const undo = vi.fn()
+vi.mock('../lib/vinyl-side-store.js', async () => ({
+  ...await vi.importActual<object>('../lib/vinyl-side-store.js'), latestSide: async () => null, undoSide: (id: string) => undo(id),
+}))
+const calls: unknown[] = []
+vi.mock('../mcp/tools/vinyl-side.js', async () => ({
+  ...await vi.importActual<object>('../mcp/tools/vinyl-side.js'),
+  startVinylSide: async (i: unknown) => { calls.push(i); return { status: 'queued' } },
+  stopVinylSide: async (i: unknown) => { calls.push(i); return { status: 'stopped' } },
+}))
+const notify = vi.fn()
+vi.mock('../lib/msge-webhook.js', () => ({ notifyMsgeDebounced: (t: string) => notify(t) }))
+
+const { vinylAppRouter } = await import('./vinyl-app.js')
+const ask = (method: string, path: string, key: string | null = 'app', body?: unknown) => vinylAppRouter.request(path, {
+  method, headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+})
+const ID = '0be282e1-b9d9-49f0-8fd1-2911171bbca5'
+const routes = [['GET', '/shelf'], ['GET', '/now'], ['POST', '/sides'], ['POST', '/sides/stop'], ['POST', '/sides/undo']] as const
+
+beforeEach(() => {
+  Object.assign(keys, { REST_API_KEY: 'rest', MCP_API_KEY: 'mcp', SKIFF_MCP_KEY: 'skiff', VINYL_LOG_KEY: 'vinyl', VINYL_APP_KEY: 'app' })
+  calls.length = 0
+  undo.mockReset(); notify.mockReset()
+})
+
+describe('the key for /vinyl/app', () => {
+  it('is the only one let in, on every route', async () => {
+    for (const [m, p] of routes) {
+      for (const k of [null, 'nope', 'rest', 'mcp', 'skiff', 'vinyl']) expect((await ask(m, p, k)).status, `${p} ${k}`).toBe(401)
+    }
+    expect(calls).toEqual([])
+  })
+
+  it('closes every route when empty or equal to another key', async () => {
+    for (const k of ['', 'rest', 'mcp', 'skiff', 'vinyl']) {
+      keys.VINYL_APP_KEY = k
+      for (const [m, p] of routes) expect((await ask(m, p, k || 'x')).status, `${p} ${k}`).toBe(503)
+    }
+  })
+})
+
+describe('the routes', () => {
+  it('says the shelf could not be read rather than showing an empty one', async () => {
+    expect(await (await ask('GET', '/shelf')).json()).toEqual({ tekaren_error: 'nede', records: [] })
+  })
+
+  it('answers what is on with the server clock', async () => {
+    const body = await (await ask('GET', '/now')).json() as { now: unknown; server_time: string }
+    expect(body.now).toBeNull()
+    expect(Date.parse(body.server_time)).not.toBeNaN()
+  })
+
+  it('starts as the phone, whatever the body says, and stops', async () => {
+    expect((await ask('POST', '/sides', 'app', { side: 'b', tekaren_record_copy_id: 3, source: 'chat' })).status).toBe(200)
+    expect(calls[0]).toMatchObject({ side: 'B', tekaren_record_copy_id: 3, source: 'phone' })
+    expect(await (await ask('POST', '/sides/stop', 'app', {})).json()).toEqual({ status: 'stopped' })
+    expect((await ask('POST', '/sides', 'app', { side: 'nei' })).status).toBe(400)
+    expect((await ask('POST', '/sides', 'app', [])).status).toBe(400)
+  })
+
+  it('wakes msge.no only when an undo changed something', async () => {
+    undo.mockResolvedValueOnce({ status: 'too_late' }).mockResolvedValueOnce({ status: 'undone' })
+    await ask('POST', '/sides/undo', 'app', { play_id: ID })
+    expect(notify).not.toHaveBeenCalled()
+    await ask('POST', '/sides/undo', 'app', { play_id: ID })
+    expect(notify).toHaveBeenCalledWith('plate')
+    expect((await ask('POST', '/sides/undo', 'app', { play_id: '1' })).status).toBe(400)
+  })
+})

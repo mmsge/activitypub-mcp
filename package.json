@@ -1,6 +1,6 @@
 {
   "name": "activitypub-mcp",
-  "version": "2.5.3",
+  "version": "2.6.0",
   "description": "",
   "scripts": {
     "dev": "tsx watch src/index.ts",

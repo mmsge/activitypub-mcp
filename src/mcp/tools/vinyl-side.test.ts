@@ -161,7 +161,7 @@ describe('stop_vinyl_side', () => {
     expect(cut).toHaveBeenCalledWith([
       { id: 'q2', action: 'shorten', durationS: 180 },
       { id: 'q3', action: 'drop' },
-    ])
+    ], new Date('2026-12-12T14:06:20Z'))
   })
 
   it('says when nothing is going out, and refuses a stop before the start', async () => {
@@ -190,7 +190,7 @@ describe('start_vinyl_side, flipping and finishing', () => {
       // Spor 2 had played 100 s of 300, under half, so it goes too.
       cut_previous: { play_id: 'play-a', side: 'A', kept: ['Spor 1'], dropped: ['Spor 2', 'Spor 3'] },
     })
-    expect(cut).toHaveBeenCalledWith([{ id: 'q2', action: 'drop' }, { id: 'q3', action: 'drop' }])
+    expect(cut).toHaveBeenCalledWith([{ id: 'q2', action: 'drop' }, { id: 'q3', action: 'drop' }], new Date('2026-12-12T14:05:00Z'))
     expect(logged).toHaveLength(1)
   })
 

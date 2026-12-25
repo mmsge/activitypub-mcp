@@ -1383,6 +1383,206 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Disabled" }
 
+  /vinyl/app/shelf:
+    get:
+      tags: [REST API]
+      summary: The B-sida app's shelf
+      description: |
+        The owned records with their sides, for the B-sida app (ADR 0094). Takes
+        `VINYL_APP_KEY` only. `sides` is null when Tekaren does not know the split.
+        `next_side` is the side after the last one played, else the first. A
+        `tekaren_error` with no records means the shelf could not be read.
+      operationId: getVinylAppShelf
+      responses:
+        "200":
+          description: The shelf.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tekaren_error: { type: [string, "null"] }
+                  records:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        record_copy_id: { type: integer }
+                        title: { type: string }
+                        artist: { type: [string, "null"] }
+                        album_title: { type: [string, "null"] }
+                        year: { type: [integer, "null"] }
+                        cover_url: { type: [string, "null"] }
+                        format: { type: string }
+                        barcode: { type: [string, "null"] }
+                        sides:
+                          type: [array, "null"]
+                          items:
+                            type: object
+                            properties:
+                              side: { type: string }
+                              tracks:
+                                type: array
+                                items:
+                                  type: object
+                                  properties:
+                                    title: { type: string }
+                                    length_s: { type: [number, "null"] }
+                        last_side: { type: [string, "null"] }
+                        next_side: { type: [string, "null"] }
+                        plays: { type: integer }
+                        last_played_at:
+                          { type: [string, "null"], format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/app/now:
+    get:
+      tags: [REST API]
+      summary: The side on the turntable
+      description: |
+        The side playing now, or `now: null` once its last track has ended (ADR 0094).
+        Takes `VINYL_APP_KEY` only. `server_time` lets the phone correct its own clock.
+      operationId: getVinylAppNow
+      responses:
+        "200":
+          description: The side, or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server_time: { type: string, format: date-time }
+                  now:
+                    type: [object, "null"]
+                    properties:
+                      play_id: { type: string, format: uuid }
+                      record_copy_id: { type: [integer, "null"] }
+                      title: { type: string }
+                      artist: { type: [string, "null"] }
+                      cover_url: { type: [string, "null"] }
+                      side: { type: [string, "null"] }
+                      next_side: { type: [string, "null"] }
+                      started_at: { type: string, format: date-time }
+                      ends_at: { type: string, format: date-time }
+                      undo_until: { type: string, format: date-time }
+                      tracks:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            position: { type: integer }
+                            title: { type: string }
+                            artist: { type: string }
+                            starts_at: { type: string, format: date-time }
+                            length_s: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/app/sides:
+    post:
+      tags: [REST API]
+      summary: Start a side from the B-sida app
+      description: |
+        The same call and answers as `POST /vinyl/sides`, with `VINYL_APP_KEY` only and
+        `source` always `phone` (ADR 0094).
+      operationId: startVinylAppSide
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [side]
+              properties:
+                side: { type: string, pattern: "^[A-Ha-h]$" }
+                tekaren_record_copy_id: { type: integer, minimum: 1 }
+                started_at: { type: string, format: date-time }
+                minutes_ago: { type: number, minimum: 0, maximum: 180 }
+                finished: { type: boolean }
+                finished_minutes_ago: { type: number, minimum: 0, maximum: 180 }
+                track_positions:
+                  { type: array, items: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+                  message: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/app/sides/stop:
+    post:
+      tags: [REST API]
+      summary: Stop the side from the B-sida app
+      description: |
+        The same call and answers as `POST /vinyl/sides/stop`, with `VINYL_APP_KEY` only.
+      operationId: stopVinylAppSide
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                play_id: { type: string, format: uuid }
+                at: { type: string, format: date-time }
+                minutes_ago: { type: number, minimum: 0, maximum: 180 }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+                  message: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/app/sides/undo:
+    post:
+      tags: [REST API]
+      summary: Take back a side started by mistake
+      description: |
+        Deletes the play before any track is sent, and puts back the tracks of the side
+        it cut (ADR 0094). `status` is `undone`, `too_late` (the first track has ended)
+        or `not_found`; only `undone` changed anything.
+      operationId: undoVinylAppSide
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [play_id]
+              properties:
+                play_id: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+                  message: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
   /api/v1/scrobble-timeline:
     get:
       tags: [REST API]

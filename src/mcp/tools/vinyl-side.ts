@@ -296,7 +296,7 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
 /** Cut a running side at `at` and say what that did. */
 async function stopAt(running: ActiveSide, at: Date, cut: typeof applyCut) {
   const plan = cutPlan(running.queued, at)
-  await cut(plan)
+  await cut(plan, at)
   const byId = new Map(running.queued.map((q) => [q.id, q]))
   const kept = running.queued.filter((q) => !plan.some((p) => p.id === q.id && p.action === 'drop'))
   return {

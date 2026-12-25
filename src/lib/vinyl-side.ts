@@ -31,7 +31,7 @@ export function sideOf(number: string | null | undefined): string | null {
   return m ? m[1] : null
 }
 
-function trackSide(t: Track): string | null {
+export function trackSide(t: Track): string | null {
   return t.side ?? sideOf(t.number)
 }
 

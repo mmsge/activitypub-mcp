@@ -286,6 +286,22 @@ Rules not to "simplify" back:
   tool functions in the process; it never holds `VINYL_LOG_KEY` or sends a token from the
   browser.
 
+## The B-sida app
+
+`/vinyl/app` serves B-sida, the Android app that starts sides (ADR 0094): `shelf`, `now`, `sides`,
+`sides/stop` and `sides/undo`, in `src/rest/vinyl-app.ts`.
+
+Rules not to "simplify" back:
+
+- **`VINYL_APP_KEY` opens these routes and nothing else**, and no other key opens them. The NFC link
+  holds `VINYL_LOG_KEY`, so sharing it means a lost phone breaks the stickers.
+- **Undo stops when the first track has ended**, not when it was sent. The worker may send it at any
+  moment after that, and Last.fm has no undo.
+- **`cut_at` is exactly the new side's `started_at`.** That is how undo finds the side it cut.
+  Rounding either one, or cutting at another time, leaves the cut side dead after an undo.
+- **Run `vinyl-side-undo.db.test.ts` after changing the cut or the undo**: it is skipped without
+  `SKIFF_TEST_DATABASE_URL` (an empty, migrated Postgres).
+
 ## Convergence watcher
 
 Two monotonic counters over the same archive — `total_scrobbles` and `total_km` — and an
