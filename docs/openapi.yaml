@@ -1431,7 +1431,8 @@ paths:
                         last_side: { type: [string, "null"] }
                         next_side: { type: [string, "null"] }
                         plays: { type: integer }
-                        last_played_at: { type: [string, "null"], format: date-time }
+                        last_played_at:
+                          { type: [string, "null"], format: date-time }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Disabled" }
 
