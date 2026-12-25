@@ -13,8 +13,10 @@ vi.mock('../lib/vinyl-loose.js', async () => ({
   ...await vi.importActual<object>('../lib/vinyl-loose.js'), looseRecords: async () => [],
 }))
 const undo = vi.fn()
+const resume = vi.fn()
 vi.mock('../lib/vinyl-side-store.js', async () => ({
   ...await vi.importActual<object>('../lib/vinyl-side-store.js'), latestSide: async () => null, undoSide: (id: string) => undo(id),
+  resumeSide: (id: string) => resume(id),
 }))
 const calls: unknown[] = []
 vi.mock('../mcp/tools/vinyl-side.js', async () => ({
@@ -31,13 +33,13 @@ const ask = (method: string, path: string, key: string | null = 'app', body?: un
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 })
 const ID = '0be282e1-b9d9-49f0-8fd1-2911171bbca5'
-const routes = [['GET', '/shelf'], ['GET', '/now'], ['POST', '/sides'], ['POST', '/sides/stop'], ['POST', '/sides/undo'],
+const routes = [['GET', '/shelf'], ['GET', '/now'], ['POST', '/sides'], ['POST', '/sides/stop'], ['POST', '/sides/undo'], ['POST', '/sides/resume'],
   ['POST', '/lookup'], ['POST', '/loose'], ['POST', '/records']] as const
 
 beforeEach(() => {
   Object.assign(keys, { REST_API_KEY: 'rest', MCP_API_KEY: 'mcp', SKIFF_MCP_KEY: 'skiff', VINYL_LOG_KEY: 'vinyl', VINYL_APP_KEY: 'app' })
   calls.length = 0
-  undo.mockReset(); notify.mockReset()
+  undo.mockReset(); resume.mockReset(); notify.mockReset()
 })
 
 describe('the key for /vinyl/app', () => {
@@ -82,6 +84,16 @@ describe('the routes', () => {
     await ask('POST', '/sides/undo', 'app', { play_id: ID })
     expect(notify).toHaveBeenCalledWith('plate')
     expect((await ask('POST', '/sides/undo', 'app', { play_id: '1' })).status).toBe(400)
+  })
+
+  it('takes back a stop, and wakes msge.no only when that changed something', async () => {
+    resume.mockResolvedValueOnce({ status: 'resume_too_late' }).mockResolvedValueOnce({ status: 'resumed', side: 'A' })
+    expect(await (await ask('POST', '/sides/resume', 'app', { play_id: ID })).json()).toEqual({ status: 'resume_too_late' })
+    expect(notify).not.toHaveBeenCalled()
+    expect(await (await ask('POST', '/sides/resume', 'app', { play_id: ID })).json()).toEqual({ status: 'resumed', side: 'A' })
+    expect(resume).toHaveBeenLastCalledWith(ID)
+    expect(notify).toHaveBeenCalledWith('plate')
+    expect((await ask('POST', '/sides/resume', 'app', {})).status).toBe(400)
   })
 
   it('passes a lookup on, and refuses one that names nothing', async () => {

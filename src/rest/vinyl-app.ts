@@ -8,7 +8,7 @@ import { appLoose, appNow, appShelf } from '../lib/vinyl-app.js'
 import {
   addBodySchema, keepLoose, looseToAdd, looseRecord, looseRecords, looseSchema, markAdded, setLooseSides, splitSchema,
 } from '../lib/vinyl-loose.js'
-import { latestSide, undoSide } from '../lib/vinyl-side-store.js'
+import { latestSide, resumeSide, undoSide } from '../lib/vinyl-side-store.js'
 import { notifyMsgeDebounced } from '../lib/msge-webhook.js'
 import { allPlays } from '../mcp/tools/vinyl-shelf.js'
 import { startVinylSide, startVinylSideCheckedSchema, stopVinylSide, stopVinylSideSchema } from '../mcp/tools/vinyl-side.js'
@@ -82,13 +82,21 @@ app.post('/sides/stop', async (c) => {
   return 'error' in read ? read.error : c.json(await stopVinylSide(read.data))
 })
 
-const undoSchema = z.object({ play_id: z.string().uuid() })
+const playSchema = z.object({ play_id: z.string().uuid() })
 
 app.post('/sides/undo', async (c) => {
-  const read = await readBody(c, undoSchema)
+  const read = await readBody(c, playSchema)
   if ('error' in read) return read.error
   const result = await undoSide(read.data.play_id)
   if (result.status === 'undone') notifyMsgeDebounced('plate')
+  return c.json(result)
+})
+
+app.post('/sides/resume', async (c) => {
+  const read = await readBody(c, playSchema)
+  if ('error' in read) return read.error
+  const result = await resumeSide(read.data.play_id)
+  if (result.status === 'resumed') notifyMsgeDebounced('plate')
   return c.json(result)
 })
 
