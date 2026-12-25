@@ -5,7 +5,7 @@ import { findAlbumRuns, findOwnedRuns, findSearchRuns, recordFor, recordForAlbum
 import { fetchOwnedRecords, type OwnedRecordsResult } from '../../lib/tekaren.js'
 import { and, asc, desc, eq, gte, ilike, lte, or, type SQL } from 'drizzle-orm'
 import { membersOf, setPlayCopy } from '../../lib/vinyl-play-store.js'
-import { countPlays } from '../../lib/vinyl-play-tracks.js'
+import { countPlays, sameAlbum } from '../../lib/vinyl-play-tracks.js'
 import { notifyMsgeDebounced } from '../../lib/msge-webhook.js'
 
 /**
@@ -225,6 +225,19 @@ export const getVinylCandidatesSchema = getVinylCandidatesBaseSchema.refine((v) 
 
 /** A logged play this close to a run's start, or spanning it, is taken to be that run. */
 const LOGGED_WINDOW_MS = 10 * 60_000
+
+/**
+ * The logged play a candidate run already is, if any: the same album, near the play's start
+ * or inside its span, since a merged play (ADR 0083) covers a run that started well after it.
+ */
+export function loggedPlayFor<P extends { album: string; startedAt: Date; endedAt: Date | null }>(
+  run: { album: string; startedAt: Date }, logged: P[],
+): P | undefined {
+  const start = run.startedAt.getTime()
+  return logged.find((l) => sameAlbum(l.album, run.album)
+    && start >= l.startedAt.getTime() - LOGGED_WINDOW_MS
+    && start <= (l.endedAt ?? l.startedAt).getTime() + LOGGED_WINDOW_MS)
+}
 /** A play that started this long before the window can still span a run inside it. */
 const LOGGED_LOOKBACK_MS = 12 * 3_600_000
 const CANDIDATE_SCAN_LIMIT = 20_000
@@ -300,12 +313,7 @@ export async function getVinylCandidates(
     tekaren_error: owned.error,
     owned_records: records.length,
     candidates: found.reverse().map(({ kind, run: r, record }) => {
-      // Near the play's start, or inside its span: a merged play (ADR 0083) covers a run
-      // that started well after it.
-      const start = r.startedAt.getTime()
-      const match = logged.find((l) => l.album === r.album
-        && start >= l.startedAt.getTime() - LOGGED_WINDOW_MS
-        && start <= (l.endedAt ?? l.startedAt).getTime() + LOGGED_WINDOW_MS)
+      const match = loggedPlayFor(r, logged)
       return {
         kind,
         artist: r.artist,
