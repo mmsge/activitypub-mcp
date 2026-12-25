@@ -1,4 +1,5 @@
 import {
+  serial,
   pgTable, text, uuid, timestamp, boolean, jsonb,
   bigserial, bigint, numeric, date, integer, doublePrecision, index, uniqueIndex, check, primaryKey,
 } from 'drizzle-orm/pg-core'
@@ -706,6 +707,28 @@ export const scrobbles = pgTable('scrobbles', {
 ])
 
 /**
+ * A record played on the turntable without being on the shelf (ADR 0095): scanned, looked up
+ * through Tekaren, and played once. Kept so the next scan of its sleeve needs no lookup.
+ * `add_body` is what Tekaren wants back to add it. `record_copy_id` is set once it is added.
+ */
+export const vinylLooseRecords = pgTable('vinyl_loose_records', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  artist: text('artist'),
+  year: integer('year'),
+  coverUrl: text('cover_url'),
+  format: text('format').notNull(),
+  // 14 digits, zero-padded, so a UPC and its EAN are one code.
+  barcode: text('barcode'),
+  tracks: jsonb('tracks').$type<{ position: number; number: string | null; title: string; length_s: number | null }[]>().notNull(),
+  addBody: jsonb('add_body').$type<Record<string, unknown>>().notNull(),
+  recordCopyId: integer('record_copy_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('vinyl_loose_records_barcode_idx').on(t.barcode),
+])
+
+/**
  * One play of a record on the turntable (ADR 0079).
  *
  * Last.fm does not say where a scrobble came from, so a vinyl play cannot be read off the
@@ -734,6 +757,8 @@ export const vinylPlays = pgTable('vinyl_plays', {
   // The copy in Tekaren (`record_copy_id`), when known. Not a foreign key: Tekaren is
   // another service with its own database.
   tekarenRecordCopyId: integer('tekaren_record_copy_id'),
+  // The remembered record, when it was not on the shelf (ADR 0095). Stays set after it is added.
+  looseRecordId: integer('loose_record_id').references(() => vinylLooseRecords.id, { onDelete: 'set null' }),
   note: text('note'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [

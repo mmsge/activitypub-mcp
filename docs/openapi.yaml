@@ -1433,6 +1433,10 @@ paths:
                         plays: { type: integer }
                         last_played_at:
                           { type: [string, "null"], format: date-time }
+                  loose:
+                    description: Records played without being on the shelf (ADR 0095), in the same shape. Their `record_copy_id` is negative.
+                    type: array
+                    items: { type: object }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Disabled" }
 
@@ -1496,13 +1500,20 @@ paths:
               required: [side]
               properties:
                 side: { type: string, pattern: "^[A-Ha-h]$" }
-                tekaren_record_copy_id: { type: integer, minimum: 1 }
+                tekaren_record_copy_id:
+                  description: Negative for a record from `loose`.
+                  type: integer
                 started_at: { type: string, format: date-time }
                 minutes_ago: { type: number, minimum: 0, maximum: 180 }
                 finished: { type: boolean }
                 finished_minutes_ago: { type: number, minimum: 0, maximum: 180 }
                 track_positions:
                   { type: array, items: { type: integer, minimum: 1 } }
+                split:
+                  description: The track positions of every side, as the owner confirmed them. Saved, so the question is asked once (ADR 0095).
+                  type: object
+                  additionalProperties:
+                    { type: array, items: { type: integer, minimum: 1 } }
       responses:
         "200":
           description: The outcome, with its status.
@@ -1579,6 +1590,109 @@ paths:
                 properties:
                   status: { type: string }
                   message: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/app/lookup:
+    post:
+      tags: [REST API]
+      summary: What a sleeve that is not on the shelf is
+      description: |
+        Asks Tekaren what a barcode, a title or an id names (ADR 0095). Writes nothing.
+        `status` is `found` (`record` to show, `add` to send back), `ambiguous`
+        (`candidates`, each with an id to look up), `not_found`, `unavailable` or
+        `not_configured`. A title wins over the barcode, which is then only kept.
+      operationId: lookUpVinylAppRecord
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                barcode: { type: string }
+                artist: { type: string }
+                title: { type: string }
+                release_id: { type: string, format: uuid }
+                release_group_id: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/app/loose:
+    post:
+      tags: [REST API]
+      summary: Remember a record to play once
+      description: |
+        Keeps what a lookup found, without adding it to the shelf (ADR 0095). `status` is
+        `kept`, and `record_copy_id` is negative. The same record is kept only once.
+      operationId: keepVinylAppRecord
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [record, add]
+              properties:
+                record: { type: object }
+                add: { type: object }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+                  record_copy_id: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/app/records:
+    post:
+      tags: [REST API]
+      summary: Put a record on the shelf
+      description: |
+        Adds a record to Tekaren (ADR 0095), from a lookup's `add` or from a remembered
+        record's negative `record_copy_id`. `status` is `added` or `already_owned`, both
+        with the shelf's `record_copy_id`, or `ambiguous`, `not_found`, `unavailable` or
+        `not_configured`. Plays of a remembered record become plays of the copy.
+      operationId: addVinylAppRecord
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                add: { type: object }
+                record_copy_id: { type: integer, maximum: -1 }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+                  record_copy_id: { type: integer }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Disabled" }
@@ -6687,6 +6801,12 @@ components:
         side: { type: [string, "null"] }
         tekaren_record_copy_id: { type: [integer, "null"] }
         note: { type: [string, "null"] }
+        not_owned:
+          description: The record, when it is one Markus has played without owning it (ADR 0095). Null otherwise.
+          type: [object, "null"]
+          properties:
+            title: { type: string }
+            cover_url: { type: [string, "null"] }
         finale_url: { type: string }
         scrobble_count: { type: integer }
         scrobbles:

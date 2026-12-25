@@ -7,6 +7,7 @@ import { and, asc, desc, eq, gte, ilike, lte, or, type SQL } from 'drizzle-orm'
 import { membersOf, setPlayCopy } from '../../lib/vinyl-play-store.js'
 import { countPlays, sameAlbum } from '../../lib/vinyl-play-tracks.js'
 import { notifyMsgeDebounced } from '../../lib/msge-webhook.js'
+import { looseRows } from '../../lib/vinyl-loose.js'
 
 /**
  * Vinyl plays (ADR 0079): which runs of plays were a record on the turntable.
@@ -54,7 +55,8 @@ export const logVinylPlaySchema = logVinylPlayBaseSchema.refine((v) => !v.ended_
   path: ['ended_at'],
 })
 
-export type LogVinylPlayInput = z.infer<typeof logVinylPlaySchema>
+/** `loose_record_id` is only ever set by a side start (ADR 0095), so it is not in the schema. */
+export type LogVinylPlayInput = z.infer<typeof logVinylPlaySchema> & { loose_record_id?: number }
 
 /** The row a writer stores, separated from the database so it can be tested on its own. */
 export function vinylPlayRow(input: LogVinylPlayInput) {
@@ -66,6 +68,7 @@ export function vinylPlayRow(input: LogVinylPlayInput) {
     source: input.source,
     side: input.side ?? null,
     tekarenRecordCopyId: input.tekaren_record_copy_id ?? null,
+    looseRecordId: input.loose_record_id ?? null,
     note: input.note ?? null,
   }
 }
@@ -101,6 +104,8 @@ export async function logVinylPlay(input: LogVinylPlayInput) {
         source: row.source,
         side: row.side,
         tekarenRecordCopyId: row.tekarenRecordCopyId,
+        // Correcting a play by hand says nothing about this, so it stays.
+        ...(row.looseRecordId !== null ? { looseRecordId: row.looseRecordId } : {}),
         note: row.note,
       },
     })
@@ -191,6 +196,7 @@ export async function getVinylPlays(input: z.infer<typeof getVinylPlaysSchema>) 
   // A play is its album's scrobbles inside its window, plus the ones attached to it, minus
   // the ones excluded (ADR 0082, amending 0079's album-only count).
   const members = await membersOf(rows)
+  const loose = new Map((await looseRows(rows.flatMap((r) => r.looseRecordId ?? []))).map((l) => [l.id, l]))
   return {
     count: rows.length,
     sort_order: input.sort_order,
@@ -198,6 +204,10 @@ export async function getVinylPlays(input: z.infer<typeof getVinylPlaysSchema>) 
       const m = members.get(r.id)?.members ?? []
       return {
         ...present(r, countPlays(m)),
+        // Only a record still off the shelf: once added, the copy id says which it is.
+        not_owned: r.tekarenRecordCopyId == null && r.looseRecordId != null
+          ? { title: loose.get(r.looseRecordId)?.title ?? r.albumName, cover_url: loose.get(r.looseRecordId)?.coverUrl ?? null }
+          : null,
         ...(input.include_scrobbles ? {
           scrobbles: m.map((s) => ({
             track: s.track, artist: s.artist, album: s.album, played_at: s.played_at,

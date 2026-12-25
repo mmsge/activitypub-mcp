@@ -50,6 +50,12 @@ export function appShelf(records: OwnedRecord[], plays: ShelfPlay[]) {
   })
 }
 
+/** The remembered records that are not on the shelf, in the shelf's shape (ADR 0095). */
+export function appLoose(records: OwnedRecord[], plays: ShelfPlay[]) {
+  return appShelf(records, plays.flatMap((p) =>
+    p.looseRecordId != null && p.tekarenRecordCopyId == null ? [{ ...p, tekarenRecordCopyId: -p.looseRecordId }] : []))
+}
+
 /** The side on the turntable, or null once its last track has ended. */
 export function appNow(latest: LatestSide | null, records: OwnedRecord[], now: Date) {
   if (!latest || latest.tracks.length === 0) return null

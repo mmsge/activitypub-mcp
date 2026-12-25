@@ -11,6 +11,7 @@ import {
   cutPlan, findRecord, isCompilation, placeArtists, resolveStart, scheduleSide, scrobbleArtist, sideTracks, sidesOf,
   splitAsTracklist, startFromEnd, RECENT_RECORD_MS, type ArchivedTrackArtist, type SideRecord, type SideTrack,
 } from '../../lib/vinyl-side.js'
+import { looseRecord } from '../../lib/vinyl-loose.js'
 import { logVinylPlay, type LogVinylPlayInput } from './vinyl-plays.js'
 
 /**
@@ -29,8 +30,8 @@ export const VINYL_SIDE_SOURCES = ['chat', 'phone'] as const
 export const startVinylSideSchema = z.object({
   record: z.string().trim().min(1).max(300).optional()
     .describe('The record as Markus said it: a title, or artist and title ("Florescence", "joni blue"). Omit for the record started last, if within two hours.'),
-  tekaren_record_copy_id: z.number().int().positive().optional()
-    .describe('The Tekaren record copy, when known (from an earlier answer, get_vinyl_shelf, or a candidate list). Wins over record.'),
+  tekaren_record_copy_id: z.number().int().refine((n) => n !== 0, 'must not be 0').optional()
+    .describe('The Tekaren record copy, when known (from an earlier answer, get_vinyl_shelf, or a candidate list). Negative for a remembered record that is not on the shelf (ADR 0095). Wins over record.'),
   side: z.string().trim().regex(/^[A-Ha-h]$/).transform((s) => s.toUpperCase())
     .describe('The side: A, B, C or D.'),
   started_at: z.string().datetime({ offset: true }).optional()
@@ -78,6 +79,8 @@ export interface StartVinylSideDeps {
   active?: (playId?: string) => Promise<ActiveSide | null>
   cut?: typeof applyCut
   archive?: (titles: string[]) => Promise<ArchivedTrackArtist[]>
+  /** A remembered record by its negative id (ADR 0095). */
+  loose?: (copyId: number) => Promise<SideRecord | null>
 }
 
 function recordSummary(r: SideRecord) {
@@ -122,6 +125,7 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
   const active = deps.active ?? activeSide
   const cut = deps.cut ?? applyCut
   const archive = deps.archive ?? archivedTrackArtists
+  const loose = deps.loose ?? looseRecord
 
   if (!input.preview && !canWrite()) {
     return {
@@ -137,35 +141,44 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
     : resolveStart({ startedAt: input.started_at, minutesAgo: input.minutes_ago, now })
   if (!start.ok) return { status: 'bad_start', message: start.error }
 
-  const shelf = await ownedRecords()
-  const records = shelf.records as SideRecord[]
-  if (records.length === 0) {
-    return { status: 'tekaren_unavailable', message: shelf.error ?? 'The Tekaren shelf is empty.' }
-  }
-
-  // Which record.
+  // Which record. "Side B" with no name is the one started last, on the shelf or not.
+  const named = input.tekaren_record_copy_id !== undefined || input.record !== undefined
+  const latest = named ? null : await lastRecord(new Date(now.getTime() - RECENT_RECORD_MS))
+  let copyId = input.tekaren_record_copy_id ?? latest?.copyId
   let record: SideRecord | undefined
-  if (input.tekaren_record_copy_id) {
-    record = records.find((r) => r.record_copy_id === input.tekaren_record_copy_id)
-    if (!record) return { status: 'not_found', message: `No owned record with copy id ${input.tekaren_record_copy_id}.` }
-  } else if (input.record) {
-    const match = findRecord(records, input.record)
-    if (match.kind === 'none') return { status: 'not_found', message: `No owned record matches "${input.record}".` }
-    if (match.kind === 'many') {
-      return {
-        status: 'ambiguous',
-        message: 'More than one owned record matches. Ask Markus which, then call again with tekaren_record_copy_id.',
-        candidates: match.records.slice(0, 10).map(recordSummary),
-      }
+  if (copyId !== undefined && copyId < 0) {
+    const found = await loose(copyId)
+    if (!found) return { status: 'not_found', message: `No remembered record with id ${copyId}.` }
+    // Added to the shelf since: then the shelf's copy is the record.
+    if (found.record_copy_id < 0) record = found
+    else copyId = found.record_copy_id
+  }
+  if (!record) {
+    const shelf = await ownedRecords()
+    const records = shelf.records as SideRecord[]
+    if (records.length === 0) {
+      return { status: 'tekaren_unavailable', message: shelf.error ?? 'The Tekaren shelf is empty.' }
     }
-    record = match.record
-  } else {
-    const last = await lastRecord(new Date(now.getTime() - RECENT_RECORD_MS))
-    record = last ? records.find((r) => r.record_copy_id === last.copyId) : undefined
+    if (copyId !== undefined) {
+      record = records.find((r) => r.record_copy_id === copyId)
+      if (!record && named) return { status: 'not_found', message: `No owned record with copy id ${copyId}.` }
+    } else if (input.record) {
+      const match = findRecord(records, input.record)
+      if (match.kind === 'none') return { status: 'not_found', message: `No owned record matches "${input.record}".` }
+      if (match.kind === 'many') {
+        return {
+          status: 'ambiguous',
+          message: 'More than one owned record matches. Ask Markus which, then call again with tekaren_record_copy_id.',
+          candidates: match.records.slice(0, 10).map(recordSummary),
+        }
+      }
+      record = match.record
+    }
     if (!record) {
       return { status: 'need_record', message: 'No record was started in the last two hours. Ask Markus which record.' }
     }
   }
+  const onShelf = record.record_copy_id > 0
 
   // Who each track is by: the sleeve's artist, or on a compilation each track's own (ADR 0089).
   const compilation = isCompilation(record)
@@ -201,7 +214,9 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
     return {
       status: 'needs_split',
       record: recordSummary(record),
-      message: `Tekaren does not say which tracks are on which side. Ask Markus to confirm this split (e.g. "side A is tracks ${proposal.A?.[0]} to ${proposal.A?.at(-1)}, right?"). When he does, save it with Tekaren set_record_tracks (record_copy_id ${record.record_copy_id}, tracks: tracklist_lines), then call start_vinyl_side again. To start before saving, pass track_positions. Nothing was logged.`,
+      message: `Tekaren does not say which tracks are on which side. Ask Markus to confirm this split (e.g. "side A is tracks ${proposal.A?.[0]} to ${proposal.A?.at(-1)}, right?"). ${onShelf
+        ? `When he does, save it with Tekaren set_record_tracks (record_copy_id ${record.record_copy_id}, tracks: tracklist_lines), then call start_vinyl_side again. To start before saving, pass track_positions.`
+        : 'When he does, call start_vinyl_side again with track_positions. This record is not on the shelf, so there is nothing to save in Tekaren.'} Nothing was logged.`,
       proposal,
       tracklist_lines: splitAsTracklist(record, proposal),
       tracks: record.tracks.map((t, i) => ({ position: t.position ?? i + 1, number: t.number, title: t.title, length_s: t.length_s ?? null })),
@@ -274,7 +289,8 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
 
   const { logged } = await logPlay({
     artist: artist ?? record.artist!.trim(), album, started_at: startedAt.toISOString(), source: input.source,
-    side: input.side, tekaren_record_copy_id: record.record_copy_id,
+    side: input.side,
+    ...(onShelf ? { tekaren_record_copy_id: record.record_copy_id } : { loose_record_id: -record.record_copy_id }),
   })
   const queued = await queue(logged.id, scheduled.map((t) => ({
     position: t.position, trackNumber: t.number, artistName: artistOf(t)!, trackName: t.title, albumName: album,

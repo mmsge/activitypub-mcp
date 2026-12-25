@@ -289,7 +289,8 @@ Rules not to "simplify" back:
 ## The B-sida app
 
 `/vinyl/app` serves B-sida, the Android app that starts sides (ADR 0094): `shelf`, `now`, `sides`,
-`sides/stop` and `sides/undo`, in `src/rest/vinyl-app.ts`.
+`sides/stop` and `sides/undo`, in `src/rest/vinyl-app.ts`. `lookup`, `loose` and `records` are for a
+sleeve that is not on the shelf (ADR 0095).
 
 Rules not to "simplify" back:
 
@@ -299,7 +300,12 @@ Rules not to "simplify" back:
   moment after that, and Last.fm has no undo.
 - **`cut_at` is exactly the new side's `started_at`.** That is how undo finds the side it cut.
   Rounding either one, or cutting at another time, leaves the cut side dead after an undo.
-- **Run `vinyl-side-undo.db.test.ts` after changing the cut or the undo**: it is skipped without
+- **A negative record id is a remembered record that is not on the shelf.** It never goes on a play:
+  `tekaren_record_copy_id` stays null and `loose_record_id` says which. msge.no reads the first one.
+- **Loose records are never in `/shelf`'s `records`.** They have their own list, `loose`.
+- **Only `/vinyl/app` uses `TEKAREN_PHONE_KEY`.** It can add to the shelf; `TEKAREN_READ_KEY` cannot.
+- **Run `vinyl-side-undo.db.test.ts` after changing the cut or the undo, and
+  `vinyl-app-loose.db.test.ts` after changing a start or a loose record**: both are skipped without
   `SKIFF_TEST_DATABASE_URL` (an empty, migrated Postgres).
 
 ## Convergence watcher
