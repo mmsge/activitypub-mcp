@@ -5,9 +5,12 @@ vi.mock('../config.js', async () => {
   const real = await vi.importActual<typeof import('../config.js')>('../config.js')
   return { ...real, config: new Proxy(real.config, { get: (t, p) => (p in keys ? keys[p as string] : (t as any)[p]) }) }
 })
-vi.mock('../lib/tekaren.js', () => ({ fetchOwnedRecords: async () => ({ records: [], error: 'nede' }), resetOwnedRecordsCache: () => {} }))
+vi.mock('../lib/tekaren.js', () => ({ fetchOwnedRecords: async () => ({ records: [], error: 'nede' }), resetOwnedRecordsCache: () => {}, tekarenPhone: async (p: string, b: unknown) => ({ status: 'found', path: p, body: b }) }))
 vi.mock('../mcp/tools/vinyl-shelf.js', async () => ({
   ...await vi.importActual<object>('../mcp/tools/vinyl-shelf.js'), allPlays: async () => [],
+}))
+vi.mock('../lib/vinyl-loose.js', async () => ({
+  ...await vi.importActual<object>('../lib/vinyl-loose.js'), looseRecords: async () => [],
 }))
 const undo = vi.fn()
 vi.mock('../lib/vinyl-side-store.js', async () => ({
@@ -28,7 +31,8 @@ const ask = (method: string, path: string, key: string | null = 'app', body?: un
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 })
 const ID = '0be282e1-b9d9-49f0-8fd1-2911171bbca5'
-const routes = [['GET', '/shelf'], ['GET', '/now'], ['POST', '/sides'], ['POST', '/sides/stop'], ['POST', '/sides/undo']] as const
+const routes = [['GET', '/shelf'], ['GET', '/now'], ['POST', '/sides'], ['POST', '/sides/stop'], ['POST', '/sides/undo'],
+  ['POST', '/lookup'], ['POST', '/loose'], ['POST', '/records']] as const
 
 beforeEach(() => {
   Object.assign(keys, { REST_API_KEY: 'rest', MCP_API_KEY: 'mcp', SKIFF_MCP_KEY: 'skiff', VINYL_LOG_KEY: 'vinyl', VINYL_APP_KEY: 'app' })
@@ -54,7 +58,7 @@ describe('the key for /vinyl/app', () => {
 
 describe('the routes', () => {
   it('says the shelf could not be read rather than showing an empty one', async () => {
-    expect(await (await ask('GET', '/shelf')).json()).toEqual({ tekaren_error: 'nede', records: [] })
+    expect(await (await ask('GET', '/shelf')).json()).toEqual({ tekaren_error: 'nede', records: [], loose: [] })
   })
 
   it('answers what is on with the server clock', async () => {
@@ -78,5 +82,14 @@ describe('the routes', () => {
     await ask('POST', '/sides/undo', 'app', { play_id: ID })
     expect(notify).toHaveBeenCalledWith('plate')
     expect((await ask('POST', '/sides/undo', 'app', { play_id: '1' })).status).toBe(400)
+  })
+
+  it('passes a lookup on, and refuses one that names nothing', async () => {
+    expect(await (await ask('POST', '/lookup', 'app', { barcode: '0881061549406', price: 1 })).json())
+      .toEqual({ status: 'found', path: 'lookup', body: { barcode: '0881061549406' } })
+    for (const body of [{}, { artist: 'Joni Mitchell' }, { release_id: 'x' }]) {
+      expect((await ask('POST', '/lookup', 'app', body)).status, JSON.stringify(body)).toBe(400)
+    }
+    expect((await ask('POST', '/records', 'app', { record_copy_id: 3 })).status).toBe(400)
   })
 })

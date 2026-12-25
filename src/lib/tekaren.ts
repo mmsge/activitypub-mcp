@@ -1,4 +1,5 @@
 import { config } from '../config.js'
+import { logger } from './logger.js'
 import type { OwnedRecord } from './vinyl-candidates.js'
 
 // Tekaren's owned records, for the vinyl finder (ADR 0081; Tekaren's ADR 0067).
@@ -39,5 +40,32 @@ export async function fetchOwnedRecords(now = Date.now(), fetchImpl: typeof fetc
     // A stale shelf beats none: keep suggesting from the last good read.
     if (cached) return { records: cached.records, error: null }
     return { records: [], error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/** A lookup may ask MusicBrainz several times, one a second. The app waits 30 s for its answer. */
+const PHONE_TIMEOUT_MS = 25_000
+
+/**
+ * One of Tekaren's phone routes (its ADR 0077): `lookup`, `''` to add, `{id}/sides`. The
+ * answer always has a `status`; one that never came is `unavailable`, and no key is
+ * `not_configured`, so a caller only ever reads a status.
+ */
+export async function tekarenPhone(path: string, body: unknown, fetchImpl: typeof fetch = fetch): Promise<{ status: string } & Record<string, unknown>> {
+  if (!config.TEKAREN_PHONE_KEY) return { status: 'not_configured' }
+  try {
+    const res = await fetchImpl(`${config.TEKAREN_BASE_URL.replace(/\/$/, '')}/api/records${path ? `/${path}` : ''}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.TEKAREN_PHONE_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(PHONE_TIMEOUT_MS),
+    })
+    if (!res.ok) throw new Error(`Tekaren answered ${res.status}`)
+    const answer = await res.json() as { status?: unknown }
+    if (typeof answer?.status !== 'string') throw new Error('Tekaren answered without a status')
+    return answer as { status: string }
+  } catch (e) {
+    logger.warn(e, `Tekaren phone route /${path} failed`)
+    return { status: 'unavailable' }
   }
 }

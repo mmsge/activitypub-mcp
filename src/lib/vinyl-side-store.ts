@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm'
 import { getDb } from '../db/client.js'
 import { vinylPlays, vinylSideQueue } from '../db/schema.js'
 import type { ArchivedTrackArtist } from './vinyl-side.js'
@@ -127,6 +127,9 @@ export const dbVinylSideStore: VinylSideStore = {
   },
 }
 
+/** The record a play is of: its copy id, or for one not on the shelf its negative id (ADR 0095). */
+const playedRecordId = sql<number | null>`COALESCE(${vinylPlays.tekarenRecordCopyId}, -${vinylPlays.looseRecordId})`
+
 /** Queue a side's tracks for a play. A re-log of the same play adds nothing it already has. */
 export async function queueSide(playId: string, rows: NewQueueRow[]): Promise<number> {
   if (rows.length === 0) return 0
@@ -143,11 +146,11 @@ export async function queueSide(playId: string, rows: NewQueueRow[]): Promise<nu
  */
 export async function lastSideRecord(since: Date): Promise<{ copyId: number; side: string | null; startedAt: Date } | null> {
   const [row] = await getDb()
-    .select({ copyId: vinylPlays.tekarenRecordCopyId, side: vinylPlays.side, startedAt: vinylPlays.startedAt })
+    .select({ copyId: playedRecordId, side: vinylPlays.side, startedAt: vinylPlays.startedAt })
     .from(vinylPlays)
     .where(and(
       inArray(vinylPlays.source, ['chat', 'phone']),
-      isNotNull(vinylPlays.tekarenRecordCopyId),
+      sql`${playedRecordId} IS NOT NULL`,
       gte(vinylPlays.startedAt, since),
     ))
     .orderBy(desc(vinylPlays.startedAt))
@@ -175,7 +178,7 @@ export async function activeSide(playId?: string): Promise<ActiveSide | null> {
   const db = getDb()
   const [play] = await db
     .select({
-      playId: vinylPlays.id, copyId: vinylPlays.tekarenRecordCopyId, side: vinylPlays.side,
+      playId: vinylPlays.id, copyId: playedRecordId, side: vinylPlays.side,
       artistName: vinylPlays.artistName, albumName: vinylPlays.albumName, startedAt: vinylPlays.startedAt,
     })
     .from(vinylPlays)
@@ -281,7 +284,7 @@ export async function latestSide(since: Date): Promise<LatestSide | null> {
   const db = getDb()
   const [play] = await db
     .select({
-      playId: vinylPlays.id, copyId: vinylPlays.tekarenRecordCopyId, side: vinylPlays.side,
+      playId: vinylPlays.id, copyId: playedRecordId, side: vinylPlays.side,
       albumName: vinylPlays.albumName, startedAt: vinylPlays.startedAt,
     })
     .from(vinylPlays)

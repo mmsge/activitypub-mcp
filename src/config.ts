@@ -51,6 +51,10 @@ const schema = z.object({
   // it still finds whole albums, it just cannot say which copy or suggest a single.
   TEKAREN_BASE_URL: z.string().default('http://172.18.0.1:4002'),
   TEKAREN_READ_KEY: z.string().default(''),
+  // Looks up a record that is not on the shelf, adds it, and saves its sides (Tekaren's ADR
+  // 0077, ours 0095). It can add to the shelf, so only `/vinyl/app` uses it. Same value as
+  // Tekaren's RECORDS_PHONE_KEY. Empty: the app can only play what is on the shelf.
+  TEKAREN_PHONE_KEY: z.string().default(''),
   LASTFM_API_KEY: z.string().default(''),
   LASTFM_USERNAME: z.string().default(''),
   // Last.fm WRITE access (ADR 0085), for scrobbling a vinyl side. The shared secret comes

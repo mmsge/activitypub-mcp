@@ -31,6 +31,8 @@ export interface ShelfPlay {
   album: string
   startedAt: Date
   tekarenRecordCopyId: number | null
+  /** The remembered record, when it was not on the shelf (ADR 0095). */
+  looseRecordId?: number | null
   /** The side, when the row is one side only. Null is the whole record. */
   side?: string | null
   endedAt?: Date | null
@@ -151,6 +153,7 @@ export function buildShelf(records: OwnedRecord[], plays: ShelfPlay[], includeTr
     unmatched_plays: unmatched.map((p) => ({
       id: p.id, artist: p.artist, album: p.album, started_at: p.startedAt.toISOString(),
       tekaren_record_copy_id: p.tekarenRecordCopyId, side: p.side ?? null,
+      not_owned: p.looseRecordId != null,
     })),
   }
 }
@@ -159,7 +162,7 @@ export async function allPlays(): Promise<ShelfPlay[]> {
   return getDb().select({
     id: vinylPlays.id, artist: vinylPlays.artistName, album: vinylPlays.albumName,
     startedAt: vinylPlays.startedAt, tekarenRecordCopyId: vinylPlays.tekarenRecordCopyId,
-    side: vinylPlays.side, endedAt: vinylPlays.endedAt,
+    side: vinylPlays.side, endedAt: vinylPlays.endedAt, looseRecordId: vinylPlays.looseRecordId,
   }).from(vinylPlays)
 }
 

@@ -75,6 +75,7 @@ describe('vinylPlayRow', () => {
       source: 'scrobble_match',
       side: null,
       tekarenRecordCopyId: 1,
+      looseRecordId: null,
       note: null,
     })
   })

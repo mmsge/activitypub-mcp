@@ -393,6 +393,13 @@
       "when": 1797076839000,
       "tag": "0055_vinyl_side_cut",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797076840000,
+      "tag": "0056_vinyl_loose_records",
+      "breakpoints": true
     }
   ]
 }
