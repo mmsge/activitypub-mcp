@@ -54,7 +54,8 @@ async function albumRuleFor(playIds: string[]): Promise<Map<string, PlayScrobble
     .select({ playId: vinylPlays.id, s: scrobbleCols })
     .from(vinylPlays)
     .innerJoin(scrobbles, and(
-      eq(scrobbles.albumName, vinylPlays.albumName),
+      // Case-insensitive, as sameAlbum is: Last.fm and Tekaren capitalise titles differently.
+      sql`lower(${scrobbles.albumName}) = lower(${vinylPlays.albumName})`,
       // Cut to the second, as albumRuleWindow does: Last.fm stamps whole seconds.
       sql`${scrobbles.playedAt} >= date_trunc('second', ${vinylPlays.startedAt})`,
       sql`${scrobbles.playedAt} <= coalesce(${vinylPlays.endedAt}, ${vinylPlays.startedAt} + interval '2 hours')`,

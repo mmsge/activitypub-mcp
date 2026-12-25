@@ -74,9 +74,18 @@ export function albumRuleWindow(play: Pick<PlayShape, 'startedAt' | 'endedAt'>) 
   return { from: windowStart(play.startedAt), to: play.endedAt ?? new Date(play.startedAt.getTime() + OPEN_PLAY_MS) }
 }
 
+/**
+ * Whether two album names are the same but for case. A play from a side takes Tekaren's
+ * spelling ("in the Key of"), and Last.fm files its scrobbles under its own ("In The Key Of").
+ * Case only: a "(Deluxe)" or another edition stays another album. The query in
+ * `albumRuleFor` says the same in SQL, so the two must change together.
+ */
+export const sameAlbum = (a: string | null, b: string | null) =>
+  a !== null && b !== null && a.toLowerCase() === b.toLowerCase()
+
 /** Whether ADR 0079's rule alone puts a scrobble in the play: its album, inside the window. */
 export function inAlbumRule(play: Pick<PlayShape, 'album' | 'startedAt' | 'endedAt'>, s: Pick<PlayScrobble, 'album' | 'playedAt'>): boolean {
-  if (s.album !== play.album) return false
+  if (!sameAlbum(s.album, play.album)) return false
   const { from, to } = albumRuleWindow(play)
   const t = s.playedAt.getTime()
   return t >= from.getTime() && t <= to.getTime()

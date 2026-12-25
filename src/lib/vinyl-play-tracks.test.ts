@@ -106,6 +106,16 @@ describe('playMembers', () => {
     expect(inAlbumRule(side, { album: 'Angel', playedAt: at('2026-12-13T10:46:08Z') })).toBe(true)
     expect(inAlbumRule(side, { album: 'Angel', playedAt: at('2026-12-13T10:46:07Z') })).toBe(false)
   })
+
+  // Songs in the Key of Springfield, 25 December 2026: the play had Tekaren's spelling and
+  // the scrobbles Last.fm's, so both sides showed 0 tracks.
+  it('takes scrobbles whose album differs from the play only in case', () => {
+    const side = { id: 'p', album: 'Songs in the Key of Springfield', startedAt: at('2026-12-25T08:56:24.518Z'), endedAt: at('2026-12-25T09:09:48.518Z'), side: 'A' }
+    const playedAt = at('2026-12-25T08:58:01Z')
+    expect(inAlbumRule(side, { album: 'Songs In The Key Of Springfield', playedAt })).toBe(true)
+    expect(inAlbumRule(side, { album: 'Songs In The Key Of Springfield (Deluxe)', playedAt })).toBe(false)
+    expect(inAlbumRule(side, { album: null, playedAt })).toBe(false)
+  })
 })
 
 describe('countPlays', () => {

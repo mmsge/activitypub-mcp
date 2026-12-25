@@ -218,7 +218,8 @@ Rules not to "simplify" back:
 - **`scrobble_count` is the album rule plus attached, minus excluded** (ADR 0082). The album
   rule still matches on album only, because a featured track is filed under its own artist
   credit ("Maisie Peters & Julia Michaels") on the same album. A double scrobble within a
-  minute counts once.
+  minute counts once. The album match ignores case, in `sameAlbum` and in `albumRuleFor`'s
+  SQL alike: a side takes Tekaren's spelling and its scrobbles take Last.fm's.
 - **Attaching never edits `scrobbles`.** `vinyl_play_scrobbles` has no foreign key to it on
   purpose, and keeps a snapshot, so a scrobble that leaves the archive shows as missing.
 - **A scrobble belongs to one play.** The partial unique index and `takenElsewhere` both
