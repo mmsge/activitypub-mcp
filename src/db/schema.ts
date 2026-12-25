@@ -780,6 +780,10 @@ export const vinylSideQueue = pgTable('vinyl_side_queue', {
   lastError: text('last_error'),
   nowPlayingAt: timestamp('now_playing_at', { withTimezone: true }),
   sentAt: timestamp('sent_at', { withTimezone: true }),
+  // When a stop or the next side cut this track, and its length before that. An undo of the
+  // side that cut it reads both to put the track back (ADR 0094).
+  cutAt: timestamp('cut_at', { withTimezone: true }),
+  uncutDurationS: integer('uncut_duration_s'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   uniqueIndex('vinyl_side_queue_play_position_idx').on(t.playId, t.position),

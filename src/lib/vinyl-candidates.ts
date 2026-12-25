@@ -114,6 +114,8 @@ export interface OwnedRecord {
   cover_url?: string | null
   /** Signed: true, false, or null when not recorded. Absent on an older Tekaren. */
   signed?: boolean | null
+  /** The copy's barcode, 12 or 13 digits as stored. Absent until Tekaren sends it. */
+  barcode?: string | null
   /** How far to trust the tracks (Tekaren ADR 0071): 'release', 'representative' (a stand-in
    * from the release group), 'manual', or null with none. Absent on an older Tekaren. */
   tracklist_source?: string | null

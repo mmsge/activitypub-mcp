@@ -155,7 +155,7 @@ export function buildShelf(records: OwnedRecord[], plays: ShelfPlay[], includeTr
   }
 }
 
-async function allPlays(): Promise<ShelfPlay[]> {
+export async function allPlays(): Promise<ShelfPlay[]> {
   return getDb().select({
     id: vinylPlays.id, artist: vinylPlays.artistName, album: vinylPlays.albumName,
     startedAt: vinylPlays.startedAt, tekarenRecordCopyId: vinylPlays.tekarenRecordCopyId,

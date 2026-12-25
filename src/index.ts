@@ -14,6 +14,7 @@ import { oauthRouter } from './oauth/router.js'
 import { oauthWellknownRouter } from './oauth/wellknown.js'
 import { restRouter } from './rest/router.js'
 import { vinylLogRouter } from './rest/vinyl-log.js'
+import { vinylAppRouter } from './rest/vinyl-app.js'
 import { startScheduler } from './jobs/scheduler.js'
 import { syncFollows } from './jobs/sync-follows.js'
 import { syncScrobbles } from './jobs/sync-scrobbles.js'
@@ -71,6 +72,8 @@ app.route('/api/v1', restRouter)
 
 // The one write route: logging a vinyl play, behind its own key (ADR 0079)
 app.route('/vinyl', vinylLogRouter)
+// The B-sida app on the phone, behind a key of its own (ADR 0094)
+app.route('/vinyl/app', vinylAppRouter)
 
 // Admin UI
 app.route('/admin', adminRouter)

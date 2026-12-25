@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import { getDb } from '../db/client.js'
 import { vinylPlays, vinylSideQueue } from '../db/schema.js'
 import type { ArchivedTrackArtist } from './vinyl-side.js'
@@ -191,11 +191,15 @@ export async function activeSide(playId?: string): Promise<ActiveSide | null> {
   return { ...play, queued }
 }
 
-/** Apply a stop: drop or shorten queued tracks, each only while it is still queued. */
-export async function applyCut(actions: { id: string; action: 'drop' | 'shorten'; durationS?: number }[]): Promise<void> {
+/**
+ * Apply a stop at `at`: drop or shorten queued tracks, each only while it is still queued.
+ * The time and the old length stay on the row, so `undoSide` can put it back.
+ */
+export async function applyCut(actions: { id: string; action: 'drop' | 'shorten'; durationS?: number }[], at: Date): Promise<void> {
   const db = getDb()
   for (const a of actions) {
-    const set = a.action === 'drop' ? { status: 'dropped' as const } : { durationS: a.durationS! }
+    const mark = { cutAt: at, uncutDurationS: sql`COALESCE(${vinylSideQueue.uncutDurationS}, ${vinylSideQueue.durationS})` }
+    const set = a.action === 'drop' ? { ...mark, status: 'dropped' as const } : { ...mark, durationS: a.durationS! }
     await db.update(vinylSideQueue).set(set)
       .where(and(eq(vinylSideQueue.id, a.id), eq(vinylSideQueue.status, 'queued')))
   }
@@ -218,4 +222,78 @@ export async function archivedTrackArtists(titles: string[]): Promise<ArchivedTr
     GROUP BY artist_name, track_name, album_name`)
   return (res as unknown as { artist: string; track: string; album: string | null; plays: number; last_played_at: string | Date }[])
     .map((r) => ({ artist: r.artist, track: r.track, album: r.album, plays: Number(r.plays), lastPlayedAt: new Date(r.last_played_at) }))
+}
+
+export type UndoResult =
+  | { status: 'undone'; album: string; side: string | null; restored: { play_id: string; album: string; side: string | null; tracks: number } | null }
+  | { status: 'not_found' }
+  | { status: 'too_late' }
+
+/**
+ * Take back a side started by a wrong tap (ADR 0094): delete its play and queue, and put back
+ * the tracks of the side it cut. Only before its first track has ended, because the worker
+ * may send that track from then on and Last.fm has no undo.
+ *
+ * The cut side is found by time: a start cuts the running side exactly where the new one
+ * starts, so its cut rows carry the undone play's `started_at`. A shortened track already
+ * sent stays sent.
+ */
+export async function undoSide(playId: string, now: Date = new Date()): Promise<UndoResult> {
+  return getDb().transaction(async (tx) => {
+    const [play] = await tx.select().from(vinylPlays).where(eq(vinylPlays.id, playId)).for('update')
+    if (!play) return { status: 'not_found' as const }
+    const tracks = await tx.select().from(vinylSideQueue)
+      .where(eq(vinylSideQueue.playId, playId)).orderBy(asc(vinylSideQueue.position)).for('update')
+    // A play logged without a queue is a hand-made log, not a side this can take back.
+    if (tracks.length === 0) return { status: 'not_found' as const }
+    const ended = (t: typeof tracks[number]) => t.startedAt.getTime() + t.durationS * 1000 <= now.getTime()
+    if (tracks.some((t) => (t.status !== 'queued' && t.status !== 'dropped') || (t.status === 'queued' && ended(t)))) {
+      return { status: 'too_late' as const }
+    }
+    await tx.delete(vinylPlays).where(eq(vinylPlays.id, playId))
+
+    const back = await tx.update(vinylSideQueue)
+      .set({ status: 'queued', durationS: sql`${vinylSideQueue.uncutDurationS}`, cutAt: null, uncutDurationS: null })
+      .where(and(eq(vinylSideQueue.cutAt, play.startedAt), inArray(vinylSideQueue.status, ['queued', 'dropped'])))
+      .returning({ playId: vinylSideQueue.playId })
+    let restored: Extract<UndoResult, { status: 'undone' }>['restored'] = null
+    if (back.length > 0) {
+      // The worker may have closed the cut side already; it is open again.
+      const [prev] = await tx.update(vinylPlays).set({ endedAt: null })
+        .where(eq(vinylPlays.id, back[0].playId)).returning()
+      restored = { play_id: prev.id, album: prev.albumName, side: prev.side, tracks: back.length }
+    }
+    return { status: 'undone' as const, album: play.albumName, side: play.side, restored }
+  })
+}
+
+export interface LatestSide {
+  playId: string
+  copyId: number | null
+  side: string | null
+  albumName: string
+  startedAt: Date
+  tracks: { position: number; trackName: string; artistName: string; startedAt: Date; durationS: number; status: string }[]
+}
+
+/** The side started last, with every track it still has, sent or not. Null when none since `since`. */
+export async function latestSide(since: Date): Promise<LatestSide | null> {
+  const db = getDb()
+  const [play] = await db
+    .select({
+      playId: vinylPlays.id, copyId: vinylPlays.tekarenRecordCopyId, side: vinylPlays.side,
+      albumName: vinylPlays.albumName, startedAt: vinylPlays.startedAt,
+    })
+    .from(vinylPlays)
+    .where(and(gte(vinylPlays.startedAt, since), sql`EXISTS (SELECT 1 FROM vinyl_side_queue q WHERE q.play_id = ${vinylPlays.id})`))
+    .orderBy(desc(vinylPlays.startedAt))
+    .limit(1)
+  if (!play) return null
+  const tracks = await db.select({
+    position: vinylSideQueue.position, trackName: vinylSideQueue.trackName, artistName: vinylSideQueue.artistName,
+    startedAt: vinylSideQueue.startedAt, durationS: vinylSideQueue.durationS, status: vinylSideQueue.status,
+  }).from(vinylSideQueue)
+    .where(and(eq(vinylSideQueue.playId, play.playId), ne(vinylSideQueue.status, 'dropped')))
+    .orderBy(asc(vinylSideQueue.startedAt))
+  return { ...play, tracks }
 }

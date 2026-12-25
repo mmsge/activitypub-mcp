@@ -102,6 +102,7 @@ Here is what each variable means:
 | `REST_API_KEY` | No | Key for the read-only REST API at `/api/v1` (blank ⇒ `503`). It opens nothing else; `/mcp` refuses it. Generate like `SESSION_SECRET`. |
 | `MCP_API_KEY` | No | Static key for `/mcp`, for a client that can only send a header. Opens everything there, writes and followers-only posts included. Blank, or equal to `REST_API_KEY`, leaves OAuth as the only way in. Generate like `SESSION_SECRET`. |
 | `SKIFF_MCP_KEY` | No | Key for `/mcp/skiff`, the read-only endpoint for the [Skiff app](#connecting-from-skiff). Opens nothing else. Blank, or equal to another key, keeps it closed (`503`). |
+| `VINYL_APP_KEY` | No | Key for `/vinyl/app`, the routes of the B-sida Android app. Opens nothing else. Blank, or equal to another key, keeps them closed (`503`). |
 | `LASTFM_API_KEY` | No | Last.fm API key ([create one](https://www.last.fm/api/account/create)). Enables scrobble ingestion. |
 | `LASTFM_USERNAME` | No | The Last.fm username whose scrobbles are ingested. Required alongside `LASTFM_API_KEY`. |
 | `LASTFM_SYNC_INTERVAL_SECONDS` | No | How often to poll Last.fm for new scrobbles, in seconds. Default `60`, minimum `15`. |

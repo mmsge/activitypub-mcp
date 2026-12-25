@@ -10,7 +10,7 @@ import { safeEqual } from '../../lib/safe-equal.js'
  */
 function skiffKey(): string | null {
   const key = config.SKIFF_MCP_KEY
-  const others = [config.REST_API_KEY, config.MCP_API_KEY, config.VINYL_LOG_KEY]
+  const others = [config.REST_API_KEY, config.MCP_API_KEY, config.VINYL_LOG_KEY, config.VINYL_APP_KEY]
   return key && !others.includes(key) ? key : null
 }
 
