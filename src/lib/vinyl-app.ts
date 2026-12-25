@@ -44,6 +44,8 @@ export function appShelf(records: OwnedRecord[], plays: ShelfPlay[]) {
       last_side: lastSide,
       /** The likeliest next tap: the side after the last one played, else the first. */
       next_side: sideAfter(names, lastSide) ?? names?.[0] ?? null,
+      /** The last side played was the record's last, so `next_side` starts it over (ADR 0096). */
+      finished: lastSide !== null && names?.at(-1) === lastSide,
       plays: counted.get(r.record_copy_id)!.plays,
       last_played_at: counted.get(r.record_copy_id)!.last_played_at,
     }

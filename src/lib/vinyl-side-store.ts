@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import { getDb } from '../db/client.js'
 import { vinylPlays, vinylSideQueue } from '../db/schema.js'
 import type { ArchivedTrackArtist } from './vinyl-side.js'
@@ -267,6 +267,43 @@ export async function undoSide(playId: string, now: Date = new Date()): Promise<
       restored = { play_id: prev.id, album: prev.albumName, side: prev.side, tracks: back.length }
     }
     return { status: 'undone' as const, album: play.albumName, side: play.side, restored }
+  })
+}
+
+export type ResumeResult =
+  | { status: 'resumed'; album: string; side: string | null; tracks: number }
+  | { status: 'not_found' }
+  | { status: 'not_stopped' }
+  | { status: 'resume_too_late' }
+
+/**
+ * Take back a stop tapped by mistake (ADR 0096): the needle never left the record, so the
+ * tracks the stop cut go out as first timed. Only until the side would have ended by itself,
+ * and never when another side has been started since. A shortened track already sent stays sent.
+ */
+export async function resumeSide(playId: string, now: Date = new Date()): Promise<ResumeResult> {
+  return getDb().transaction(async (tx) => {
+    const [play] = await tx.select().from(vinylPlays).where(eq(vinylPlays.id, playId)).for('update')
+    if (!play) return { status: 'not_found' as const }
+    const cut = (await tx.select().from(vinylSideQueue).where(eq(vinylSideQueue.playId, playId)).for('update'))
+      .filter((t) => t.cutAt !== null)
+    if (cut.length === 0) return { status: 'not_stopped' as const }
+
+    const [newer] = await tx.select({ id: vinylPlays.id }).from(vinylPlays)
+      .where(and(gt(vinylPlays.startedAt, play.startedAt), sql`EXISTS (SELECT 1 FROM vinyl_side_queue q WHERE q.play_id = ${vinylPlays.id})`))
+      .limit(1)
+    const endsAt = Math.max(...cut.map((t) => t.startedAt.getTime() + (t.uncutDurationS ?? t.durationS) * 1000))
+    if (newer || endsAt <= now.getTime()) return { status: 'resume_too_late' as const }
+
+    const back = await tx.update(vinylSideQueue)
+      .set({ status: 'queued', durationS: sql`${vinylSideQueue.uncutDurationS}`, cutAt: null, uncutDurationS: null })
+      .where(and(eq(vinylSideQueue.playId, playId), isNotNull(vinylSideQueue.cutAt), inArray(vinylSideQueue.status, ['queued', 'dropped'])))
+      .returning({ id: vinylSideQueue.id })
+    // Only the last track was cut, and it has gone out: nothing is left to put back.
+    if (back.length === 0) return { status: 'resume_too_late' as const }
+    // The worker may have closed the play already; it is open again.
+    await tx.update(vinylPlays).set({ endedAt: null }).where(eq(vinylPlays.id, playId))
+    return { status: 'resumed' as const, album: play.albumName, side: play.side, tracks: back.length }
   })
 }
 

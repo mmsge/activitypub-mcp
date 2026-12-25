@@ -33,6 +33,13 @@ describe('appShelf', () => {
     expect(appShelf([record()], [])[0]).toMatchObject({ next_side: 'A', last_side: null, last_played_at: null })
   })
 
+  it('says when the last side has been played, and only then', () => {
+    const finished = (side: string | null) => appShelf([record()], side ? [play(side, '2026-12-24T22:00:00Z')] : [])[0].finished
+    expect([finished('C'), finished('B'), finished(null)]).toEqual([true, false, false])
+    const unsplit = record({ tracks: [{ position: 1, number: '1', title: 'Ein' }] })
+    expect(appShelf([unsplit], [play('B', '2026-12-24T22:00:00Z')])[0].finished).toBe(false)
+  })
+
   it('says it does not know the sides instead of guessing', () => {
     const r = record({ tracks: [{ position: 1, number: '1', title: 'Ein' }] })
     expect(appShelf([r], [])[0]).toMatchObject({ sides: null, next_side: null })
