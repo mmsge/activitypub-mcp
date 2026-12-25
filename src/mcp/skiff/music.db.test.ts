@@ -13,7 +13,10 @@ describe.skipIf(!url)('the music tools in Postgres', async () => {
   const { getDb, closeDb } = await import('../../db/client.js')
   const { getArtistPlays, getListening, getMusicRaces, getRecords } = await import('./music.js')
   const { getRaces } = await import('../../lib/races-config.js')
+  const { lockVinylTables } = await import('../../db/test-lock.js')
   const db = getDb()
+  let release: () => Promise<void>
+  beforeAll(async () => { release = await lockVinylTables(url!) }, 60_000)
   const NOW = new Date('2026-12-23T16:00:00Z')
 
   const play = (at: string, artist: string, album: string | null, track: string) => db.execute(sql`
@@ -34,7 +37,7 @@ describe.skipIf(!url)('the music tools in Postgres', async () => {
   })
   afterAll(async () => {
     await db.execute(sql`TRUNCATE scrobbles, vinyl_plays, vinyl_side_queue CASCADE`)
-    await closeDb()
+    await release(); await closeDb()
   })
 
   it('splits the days at midnight in Oslo', async () => {

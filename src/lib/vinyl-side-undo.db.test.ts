@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { eq, inArray } from 'drizzle-orm'
 
 /** Undo against a real Postgres (ADR 0094). See mcp/skiff/posts.db.test.ts for how to run it. */
@@ -10,7 +10,10 @@ describe.skipIf(!url)('undoSide in Postgres', async () => {
   const { vinylPlays, vinylSideQueue } = await import('../db/schema.js')
   const { activeSide, applyCut, dbVinylSideStore, queueSide, undoSide } = await import('./vinyl-side-store.js')
   const { cutPlan } = await import('./vinyl-side.js')
+  const { lockVinylTables } = await import('../db/test-lock.js')
   const db = getDb()
+  let release: () => Promise<void>
+  beforeAll(async () => { release = await lockVinylTables(url!) }, 60_000)
   const ARTIST = 'Undo-testen'
   // Far ahead of the other suites' rows, which share the database.
   const T0 = Date.parse('2031-01-01T12:00:00Z')
@@ -30,7 +33,7 @@ describe.skipIf(!url)('undoSide in Postgres', async () => {
   const wipe = () => db.delete(vinylPlays).where(inArray(vinylPlays.artistName, [ARTIST]))
 
   beforeEach(async () => { await wipe() })
-  afterAll(async () => { await wipe(); await closeDb() })
+  afterAll(async () => { await wipe(); await release(); await closeDb() })
 
   it('puts back the dropped and the shortened tracks of the side it cut, and reopens it', async () => {
     const a = await start('Rett', 'A', 0)

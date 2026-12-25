@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq, inArray } from 'drizzle-orm'
 
 /**
@@ -25,7 +25,10 @@ describe.skipIf(!url)('a record that is not on the shelf', async () => {
   const { getVinylPlays, getVinylPlaysSchema } = await import('../mcp/tools/vinyl-plays.js')
   const { startVinylSide } = await import('../mcp/tools/vinyl-side.js')
   const { resetOwnedRecordsCache } = await import('../lib/tekaren.js')
+  const { lockVinylTables } = await import('../db/test-lock.js')
   const db = getDb()
+  let release: () => Promise<void>
+  beforeAll(async () => { release = await lockVinylTables(url!) }, 60_000)
   const ARTIST = 'Lause-testen'
   const tracks = ['Ein', 'To', 'Tre', 'Fire'].map((title, i) => ({ position: i + 1, number: String(i + 1), title, length_s: 200 }))
   const found = {
@@ -63,7 +66,7 @@ describe.skipIf(!url)('a record that is not on the shelf', async () => {
     await wipe(); shelf = [{ record_copy_id: 1, title: 'Anna', artist: 'Anna', album_title: null, format: 'lp', tracks: [] }]
     resetOwnedRecordsCache(); toTekaren.length = 0
   })
-  afterAll(async () => { await wipe(); await closeDb(); vi.unstubAllGlobals() })
+  afterAll(async () => { await wipe(); await release(); await closeDb(); vi.unstubAllGlobals() })
 
   it('is remembered once, found again by its barcode, and stays off the shelf', async () => {
     const kept = await ask('/loose', found)
