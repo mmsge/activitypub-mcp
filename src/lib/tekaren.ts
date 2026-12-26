@@ -47,7 +47,7 @@ export async function fetchOwnedRecords(now = Date.now(), fetchImpl: typeof fetc
 const PHONE_TIMEOUT_MS = 25_000
 
 /**
- * One of Tekaren's phone routes (its ADR 0077): `lookup`, `''` to add, `{id}/sides`. The
+ * One of Tekaren's phone routes (its ADR 0077 and 0078): `lookup`, `''` to add, `{id}/sides`, `{id}/barcode`. The
  * answer always has a `status`; one that never came is `unavailable`, and no key is
  * `not_configured`, so a caller only ever reads a status.
  */

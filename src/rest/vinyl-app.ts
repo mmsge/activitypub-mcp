@@ -143,6 +143,23 @@ app.post('/records', async (c) => {
   return c.json(answer)
 })
 
+/** `replaces` is the barcode the owner saw and agreed to replace. Without it Tekaren keeps the old one. */
+const barcodeSchema = z.object({
+  record_copy_id: z.number().int().positive(),
+  barcode: z.string().trim().min(8).max(20),
+  replaces: z.string().trim().min(1).max(300).optional(),
+})
+
+app.post('/records/barcode', async (c) => {
+  const read = await readBody(c, barcodeSchema)
+  if ('error' in read) return read.error
+  const { record_copy_id, ...body } = read.data
+  const answer = await tekarenPhone(`${record_copy_id}/barcode`, body)
+  // Whatever it said: `has_other` and `in_use` mean the phone was shown an old shelf.
+  resetOwnedRecordsCache()
+  return c.json(answer)
+})
+
 async function saveSplit(copyId: number, split: Record<string, number[]>) {
   if (copyId < 0) return setLooseSides(copyId, split)
   const answer = await tekarenPhone(`${copyId}/sides`, { sides: split })
