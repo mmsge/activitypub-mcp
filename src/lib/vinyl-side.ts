@@ -182,9 +182,10 @@ export type StartResult = { ok: true; startedAt: Date } | { ok: false; error: st
 
 /**
  * When the side started. Given outright, or minutes ago, or by default "now" minus the time
- * it takes to lower the arm. Never in the future and never more than three hours back.
+ * it takes to lower the arm. Never in the future and, unless `past`, never more than three
+ * hours back.
  */
-export function resolveStart(opts: { startedAt?: string; minutesAgo?: number; now: Date }): StartResult {
+export function resolveStart(opts: { startedAt?: string; minutesAgo?: number; now: Date; past?: boolean }): StartResult {
   const { now } = opts
   let at: Date
   if (opts.startedAt) {
@@ -196,7 +197,7 @@ export function resolveStart(opts: { startedAt?: string; minutesAgo?: number; no
     at = new Date(now.getTime() - ARM_LEAD_S * 1000)
   }
   if (at.getTime() > now.getTime() + 60_000) return { ok: false, error: 'a side cannot start in the future' }
-  if (now.getTime() - at.getTime() > MAX_START_AGO_MS) {
+  if (!opts.past && now.getTime() - at.getTime() > MAX_START_AGO_MS) {
     return { ok: false, error: 'a side started more than three hours ago is not a side in progress' }
   }
   return { ok: true, startedAt: at > now ? now : at }

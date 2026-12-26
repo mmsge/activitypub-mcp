@@ -81,6 +81,11 @@ export interface StartVinylSideDeps {
   archive?: (titles: string[]) => Promise<ArchivedTrackArtist[]>
   /** A remembered record by its negative id (ADR 0095). */
   loose?: (copyId: number) => Promise<SideRecord | null>
+  /**
+   * A side played earlier (ADR 0097), whose times the caller has checked: any age is fine and
+   * the side that is on now is left alone. Without `toLastfm` only the play is logged.
+   */
+  past?: { toLastfm: boolean }
 }
 
 function recordSummary(r: SideRecord) {
@@ -127,7 +132,8 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
   const archive = deps.archive ?? archivedTrackArtists
   const loose = deps.loose ?? looseRecord
 
-  if (!input.preview && !canWrite()) {
+  const toLastfm = deps.past?.toLastfm ?? true
+  if (!input.preview && toLastfm && !canWrite()) {
     return {
       status: 'not_configured',
       message: 'Last.fm write access is not set up: LASTFM_API_KEY, LASTFM_SHARED_SECRET and LASTFM_SESSION_KEY must all be in /srv/bot/.env (ADR 0085). Nothing was logged.',
@@ -138,7 +144,7 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
   const endedAt = input.finished ? new Date(now.getTime() - (input.finished_minutes_ago ?? 0) * 60_000) : null
   const start = endedAt
     ? resolveStart({ startedAt: endedAt.toISOString(), now })
-    : resolveStart({ startedAt: input.started_at, minutesAgo: input.minutes_ago, now })
+    : resolveStart({ startedAt: input.started_at, minutesAgo: input.minutes_ago, now, past: deps.past !== undefined })
   if (!start.ok) return { status: 'bad_start', message: start.error }
 
   // Which record. "Side B" with no name is the one started last, on the shelf or not.
@@ -269,7 +275,7 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
   if (input.preview) return { status: 'preview', ...answer }
 
   // One turntable, one side at a time: a side still going out is about to be overtaken.
-  const running = await active()
+  const running = deps.past ? null : await active()
   let cutPrevious: Awaited<ReturnType<typeof stopAt>> | null = null
   if (running) {
     const sameSide = running.copyId === record.record_copy_id && running.side === input.side
@@ -290,9 +296,10 @@ export async function startVinylSide(input: StartVinylSideInput, deps: StartViny
   const { logged } = await logPlay({
     artist: artist ?? record.artist!.trim(), album, started_at: startedAt.toISOString(), source: input.source,
     side: input.side,
+    ...(toLastfm ? {} : { ended_at: last.startedAt.toISOString() }),
     ...(onShelf ? { tekaren_record_copy_id: record.record_copy_id } : { loose_record_id: -record.record_copy_id }),
   })
-  const queued = await queue(logged.id, scheduled.map((t) => ({
+  const queued = !toLastfm ? 0 : await queue(logged.id, scheduled.map((t) => ({
     position: t.position, trackNumber: t.number, artistName: artistOf(t)!, trackName: t.title, albumName: album,
     albumArtist: compilation ? record.artist!.trim() : null,
     startedAt: t.startedAt, durationS: t.durationS, lengthSource: t.lengthSource,

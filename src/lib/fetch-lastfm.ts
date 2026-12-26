@@ -103,7 +103,7 @@ function mapTrack(track: AnyObject): Scrobble | null {
 export async function fetchRecentScrobbles(
   apiKey: string,
   username: string,
-  opts: { from?: number; page?: number; limit?: number } = {},
+  opts: { from?: number; to?: number; page?: number; limit?: number } = {},
 ): Promise<RecentScrobblesPage> {
   const page = opts.page ?? 1
   const limit = opts.limit ?? 200
@@ -116,6 +116,7 @@ export async function fetchRecentScrobbles(
   url.searchParams.set('limit', String(limit))
   url.searchParams.set('page', String(page))
   if (opts.from != null) url.searchParams.set('from', String(opts.from))
+  if (opts.to != null) url.searchParams.set('to', String(opts.to))
 
   let res: Response
   try {

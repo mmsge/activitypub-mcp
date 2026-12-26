@@ -942,7 +942,7 @@ export const convergenceEvents = pgTable('convergence_events', {
  * scrobbles that landed since, instead of walking the whole archive every minute.
  *
  * That shortcut is sound for scrobbles and NOT for legs: `sync-scrobbles` cursors on
- * `max(uts) + 1` and so can never ingest a play older than the newest one stored,
+ * `max(uts) + 1` and clears `watermark_at` when it ingests an older play (ADR 0097),
  * while a Viaduct import can insert, correct or delete a leg anywhere in the past.
  * Which is why the import path recomputes from zero rather than trusting this row.
  */

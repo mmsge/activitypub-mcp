@@ -12,6 +12,7 @@ the dedupe key and the retry queue)
 **Affects:** `src/lib/convergence.ts`, `src/lib/convergence-store.ts`,
 `src/jobs/convergence.ts`, `src/mcp/tools/convergence.ts`, `src/db/schema.ts`,
 `drizzle/0039_convergence_watch.sql`, `src/admin/router.tsx`, `src/jobs/scheduler.ts`
+**Amended by:** [0097](0097-a-play-can-be-corrected-afterwards.md) (a scrobble can arrive late, and then clears the watermark)
 
 ## Context
 

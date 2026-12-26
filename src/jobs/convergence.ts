@@ -41,8 +41,8 @@ export interface ConvergenceRunOptions {
    *
    * Required after anything that can touch a leg: an import inserts, corrects or
    * deletes rows anywhere in the past, and `d` after a changed leg is different for
-   * every later event. The tick's shortcut is only sound because scrobbles cannot
-   * arrive behind the watermark — `sync-scrobbles` cursors on `max(uts) + 1`.
+   * every later event. The tick's shortcut is only sound because `sync-scrobbles` clears
+   * the watermark when a scrobble arrives behind it (ADR 0097).
    */
   recompute?: boolean
 }
