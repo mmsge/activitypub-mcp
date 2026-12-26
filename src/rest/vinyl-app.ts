@@ -160,6 +160,18 @@ app.post('/records/barcode', async (c) => {
   return c.json(answer)
 })
 
+/** What a lookup said to send back, and the format wanted. None means any. */
+const wishSchema = z.object({ add: addBodySchema, wanted_format: z.enum(['lp', 'ten_inch', 'single']).optional() })
+
+app.get('/wishes', async (c) => c.json(await tekarenPhone('wishes')))
+
+app.post('/wishes', async (c) => {
+  const read = await readBody(c, wishSchema)
+  if ('error' in read) return read.error
+  const { add, wanted_format } = read.data
+  return c.json(await tekarenPhone('wishes', { ...add, wanted_format }))
+})
+
 async function saveSplit(copyId: number, split: Record<string, number[]>) {
   if (copyId < 0) return setLooseSides(copyId, split)
   const answer = await tekarenPhone(`${copyId}/sides`, { sides: split })

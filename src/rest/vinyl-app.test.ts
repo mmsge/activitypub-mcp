@@ -5,7 +5,7 @@ vi.mock('../config.js', async () => {
   const real = await vi.importActual<typeof import('../config.js')>('../config.js')
   return { ...real, config: new Proxy(real.config, { get: (t, p) => (p in keys ? keys[p as string] : (t as any)[p]) }) }
 })
-vi.mock('../lib/tekaren.js', () => ({ fetchOwnedRecords: async () => ({ records: [], error: 'nede' }), resetOwnedRecordsCache: () => forget(), tekarenPhone: async (p: string, b: unknown) => ({ status: 'found', path: p, body: b }) }))
+vi.mock('../lib/tekaren.js', () => ({ fetchOwnedRecords: async () => ({ records: [], error: 'nede' }), resetOwnedRecordsCache: () => forget(), tekarenPhone: async (p: string, b?: unknown) => ({ status: 'found', path: p, body: b }) }))
 vi.mock('../mcp/tools/vinyl-shelf.js', async () => ({
   ...await vi.importActual<object>('../mcp/tools/vinyl-shelf.js'), allPlays: async () => [],
 }))
@@ -35,7 +35,7 @@ const ask = (method: string, path: string, key: string | null = 'app', body?: un
 })
 const ID = '0be282e1-b9d9-49f0-8fd1-2911171bbca5'
 const routes = [['GET', '/shelf'], ['GET', '/now'], ['POST', '/sides'], ['POST', '/sides/stop'], ['POST', '/sides/undo'], ['POST', '/sides/resume'],
-  ['POST', '/lookup'], ['POST', '/loose'], ['POST', '/records'], ['POST', '/records/barcode']] as const
+  ['POST', '/lookup'], ['POST', '/loose'], ['POST', '/records'], ['POST', '/records/barcode'], ['GET', '/wishes'], ['POST', '/wishes']] as const
 
 beforeEach(() => {
   Object.assign(keys, { REST_API_KEY: 'rest', MCP_API_KEY: 'mcp', SKIFF_MCP_KEY: 'skiff', VINYL_LOG_KEY: 'vinyl', VINYL_APP_KEY: 'app' })
@@ -116,5 +116,18 @@ describe('the routes', () => {
       expect((await ask('POST', '/records/barcode', 'app', bad)).status, JSON.stringify(bad)).toBe(400)
     }
     expect(forget).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the wishes, and passes a new one on with the format wanted', async () => {
+    expect(await (await ask('GET', '/wishes')).json()).toEqual({ status: 'found', path: 'wishes' })
+    const add = { release_group_id: ID, barcode: '0881061549406' }
+    expect(await (await ask('POST', '/wishes', 'app', { add, wanted_format: 'lp' })).json())
+      .toEqual({ status: 'found', path: 'wishes', body: { ...add, wanted_format: 'lp' } })
+    expect(await (await ask('POST', '/wishes', 'app', { add })).json()).toEqual({ status: 'found', path: 'wishes', body: add })
+    for (const bad of [{}, { add, wanted_format: 'cd' }]) {
+      expect((await ask('POST', '/wishes', 'app', bad)).status, JSON.stringify(bad)).toBe(400)
+    }
+    // The shelf is not changed by a wish.
+    expect(forget).not.toHaveBeenCalled()
   })
 })
