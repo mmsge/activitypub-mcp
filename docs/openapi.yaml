@@ -1402,6 +1402,18 @@ paths:
                 type: object
                 properties:
                   tekaren_error: { type: [string, "null"] }
+                  stylus:
+                    type: object
+                    description: The stylus that is on, and how long it has played (ADR 0098).
+                    properties:
+                      stylus_id:
+                        {
+                          type: [integer, "null"],
+                          description: Null for the one that came with the player.,
+                        }
+                      since: { type: [string, "null"], format: date-time }
+                      plays: { type: integer }
+                      seconds: { type: integer }
                   records:
                     type: array
                     items:
@@ -1705,6 +1717,69 @@ paths:
                   status: { type: string }
                   lastfm_tracks: { type: integer }
                   lastfm_url: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/app/stylus:
+    post:
+      tags: [REST API]
+      summary: A new stylus is on
+      description: |
+        Starts the count of hours over from `fitted_at` (ADR 0098). `status` is
+        `stylus_fitted`, `stylus_in_future` or `stylus_too_early` (before the one that
+        is on, in `since`).
+      operationId: fitVinylStylus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fitted_at]
+              properties:
+                fitted_at: { type: string, format: date-time }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/app/stylus/delete:
+    post:
+      tags: [REST API]
+      summary: Take back a stylus change
+      description: |
+        The plays since count for the stylus before it again (ADR 0098). `status` is
+        `stylus_removed` or `stylus_not_found`.
+      operationId: removeVinylStylus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stylus_id]
+              properties:
+                stylus_id: { type: integer }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Disabled" }

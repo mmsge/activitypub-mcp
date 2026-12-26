@@ -400,6 +400,13 @@
       "when": 1797076840000,
       "tag": "0056_vinyl_loose_records",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798330000000,
+      "tag": "0057_vinyl_styli",
+      "breakpoints": true
     }
   ]
 }

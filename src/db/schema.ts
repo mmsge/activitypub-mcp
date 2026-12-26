@@ -729,6 +729,18 @@ export const vinylLooseRecords = pgTable('vinyl_loose_records', {
 ])
 
 /**
+ * When a new stylus was fitted (ADR 0098). Its hours are never stored: they are added up from
+ * the plays since then. No row means the stylus that came with the player.
+ */
+export const vinylStyli = pgTable('vinyl_styli', {
+  id: serial('id').primaryKey(),
+  fittedAt: timestamp('fitted_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('vinyl_styli_fitted_idx').on(t.fittedAt),
+])
+
+/**
  * One play of a record on the turntable (ADR 0079).
  *
  * Last.fm does not say where a scrobble came from, so a vinyl play cannot be read off the
