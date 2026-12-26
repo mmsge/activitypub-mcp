@@ -1620,7 +1620,11 @@ paths:
                         title: { type: string }
                         artist: { type: string }
                         cover_url: { type: [string, "null"] }
-                        side: { type: [string, "null"], description: Null for a whole record. }
+                        side:
+                          {
+                            type: [string, "null"],
+                            description: Null for a whole record.,
+                          }
                         started_at: { type: string, format: date-time }
                         lastfm_tracks: { type: integer }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -1645,8 +1649,14 @@ paths:
               properties:
                 tekaren_record_copy_id: { type: integer }
                 started_at: { type: string, format: date-time }
-                sides: { type: array, items: { type: string, pattern: "^[A-H]$" } }
-                split: { type: object, additionalProperties: { type: array, items: { type: integer } } }
+                sides:
+                  { type: array, items: { type: string, pattern: "^[A-H]$" } }
+                split:
+                  {
+                    type: object,
+                    additionalProperties:
+                      { type: array, items: { type: integer } },
+                  }
                 track_artists: { type: array, items: { type: object } }
       responses:
         "200":
