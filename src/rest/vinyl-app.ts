@@ -10,6 +10,7 @@ import {
 } from '../lib/vinyl-loose.js'
 import { deletePlay, history } from '../lib/vinyl-history.js'
 import { latestSide, resumeSide, undoSide } from '../lib/vinyl-side-store.js'
+import { currentStylus, fitStylus, fitStylusSchema, removeStylus, removeStylusSchema } from '../lib/vinyl-stylus.js'
 import { notifyMsgeDebounced } from '../lib/msge-webhook.js'
 import { allPlays } from '../mcp/tools/vinyl-shelf.js'
 import { logPastSides, logPastSidesSchema } from '../mcp/tools/vinyl-past.js'
@@ -56,9 +57,9 @@ async function readBody<S extends z.ZodTypeAny>(c: Context, schema: S, fixed: Re
 }
 
 app.get('/shelf', async (c) => {
-  const [owned, plays, loose] = await Promise.all([fetchOwnedRecords(), allPlays(), looseRecords()])
+  const [owned, plays, loose, stylus] = await Promise.all([fetchOwnedRecords(), allPlays(), looseRecords(), currentStylus()])
   // tekaren_error with no records means the shelf could not be read, not that it is empty.
-  return c.json({ tekaren_error: owned.error, records: appShelf(owned.records, plays), loose: appLoose(loose, plays) })
+  return c.json({ tekaren_error: owned.error, records: appShelf(owned.records, plays), loose: appLoose(loose, plays), stylus })
 })
 
 app.get('/now', async (c) => {
@@ -124,6 +125,18 @@ app.post('/plays/delete', async (c) => {
   const result = await deletePlay(read.data.play_id)
   if (result.status === 'deleted') notifyMsgeDebounced('plate')
   return c.json(result)
+})
+
+// ---- The stylus (ADR 0098). How long it has played comes with the shelf. ------------------
+
+app.post('/stylus', async (c) => {
+  const read = await readBody(c, fitStylusSchema)
+  return 'error' in read ? read.error : c.json(await fitStylus(new Date(read.data.fitted_at)))
+})
+
+app.post('/stylus/delete', async (c) => {
+  const read = await readBody(c, removeStylusSchema)
+  return 'error' in read ? read.error : c.json(await removeStylus(read.data.stylus_id))
 })
 
 // ---- A record that is not on the shelf (ADR 0095) ---------------------------------------

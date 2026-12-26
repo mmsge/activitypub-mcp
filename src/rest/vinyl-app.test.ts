@@ -12,6 +12,9 @@ vi.mock('../mcp/tools/vinyl-shelf.js', async () => ({
 vi.mock('../lib/vinyl-loose.js', async () => ({
   ...await vi.importActual<object>('../lib/vinyl-loose.js'), looseRecords: async () => [],
 }))
+vi.mock('../lib/vinyl-stylus.js', async () => ({
+  ...await vi.importActual<object>('../lib/vinyl-stylus.js'), currentStylus: async () => ({ seconds: 60 }),
+}))
 const undo = vi.fn()
 const forget = vi.fn()
 const resume = vi.fn()
@@ -36,7 +39,8 @@ const ask = (method: string, path: string, key: string | null = 'app', body?: un
 const ID = '0be282e1-b9d9-49f0-8fd1-2911171bbca5'
 const routes = [['GET', '/shelf'], ['GET', '/now'], ['POST', '/sides'], ['POST', '/sides/stop'], ['POST', '/sides/undo'], ['POST', '/sides/resume'],
   ['POST', '/lookup'], ['POST', '/loose'], ['POST', '/records'], ['POST', '/records/barcode'], ['GET', '/wishes'], ['POST', '/wishes'],
-  ['GET', '/plays'], ['POST', '/plays'], ['POST', '/plays/delete']] as const
+  ['GET', '/plays'], ['POST', '/plays'], ['POST', '/plays/delete'],
+  ['POST', '/stylus'], ['POST', '/stylus/delete']] as const
 
 beforeEach(() => {
   Object.assign(keys, { REST_API_KEY: 'rest', MCP_API_KEY: 'mcp', SKIFF_MCP_KEY: 'skiff', VINYL_LOG_KEY: 'vinyl', VINYL_APP_KEY: 'app' })
@@ -62,7 +66,7 @@ describe('the key for /vinyl/app', () => {
 
 describe('the routes', () => {
   it('says the shelf could not be read rather than showing an empty one', async () => {
-    expect(await (await ask('GET', '/shelf')).json()).toEqual({ tekaren_error: 'nede', records: [], loose: [] })
+    expect(await (await ask('GET', '/shelf')).json()).toEqual({ tekaren_error: 'nede', records: [], loose: [], stylus: { seconds: 60 } })
   })
 
   it('answers what is on with the server clock', async () => {
