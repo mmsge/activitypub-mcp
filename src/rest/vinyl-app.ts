@@ -8,9 +8,11 @@ import { appLoose, appNow, appShelf } from '../lib/vinyl-app.js'
 import {
   addBodySchema, keepLoose, looseToAdd, looseRecord, looseRecords, looseSchema, markAdded, setLooseSides, splitSchema,
 } from '../lib/vinyl-loose.js'
+import { deletePlay, history } from '../lib/vinyl-history.js'
 import { latestSide, resumeSide, undoSide } from '../lib/vinyl-side-store.js'
 import { notifyMsgeDebounced } from '../lib/msge-webhook.js'
 import { allPlays } from '../mcp/tools/vinyl-shelf.js'
+import { logPastSides, logPastSidesSchema } from '../mcp/tools/vinyl-past.js'
 import { startVinylSide, startVinylSideCheckedSchema, stopVinylSide, stopVinylSideSchema } from '../mcp/tools/vinyl-side.js'
 
 /**
@@ -97,6 +99,30 @@ app.post('/sides/resume', async (c) => {
   if ('error' in read) return read.error
   const result = await resumeSide(read.data.play_id)
   if (result.status === 'resumed') notifyMsgeDebounced('plate')
+  return c.json(result)
+})
+
+// ---- What has been played, and correcting it (ADR 0097) ---------------------------------
+
+app.get('/plays', async (c) => {
+  const [owned, loose] = await Promise.all([fetchOwnedRecords(), looseRecords()])
+  return c.json({ plays: await history(owned.records, loose) })
+})
+
+app.post('/plays', async (c) => {
+  const read = await readBody(c, logPastSidesSchema)
+  if ('error' in read) return read.error
+  const result = await logPastSides(read.data)
+  // Saved once the play is, so a time that is refused saves nothing.
+  if (result.status === 'logged' && read.data.split) await saveSplit(read.data.tekaren_record_copy_id, read.data.split)
+  return c.json(result)
+})
+
+app.post('/plays/delete', async (c) => {
+  const read = await readBody(c, playSchema)
+  if ('error' in read) return read.error
+  const result = await deletePlay(read.data.play_id)
+  if (result.status === 'deleted') notifyMsgeDebounced('plate')
   return c.json(result)
 })
 

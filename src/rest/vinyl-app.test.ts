@@ -35,7 +35,8 @@ const ask = (method: string, path: string, key: string | null = 'app', body?: un
 })
 const ID = '0be282e1-b9d9-49f0-8fd1-2911171bbca5'
 const routes = [['GET', '/shelf'], ['GET', '/now'], ['POST', '/sides'], ['POST', '/sides/stop'], ['POST', '/sides/undo'], ['POST', '/sides/resume'],
-  ['POST', '/lookup'], ['POST', '/loose'], ['POST', '/records'], ['POST', '/records/barcode'], ['GET', '/wishes'], ['POST', '/wishes']] as const
+  ['POST', '/lookup'], ['POST', '/loose'], ['POST', '/records'], ['POST', '/records/barcode'], ['GET', '/wishes'], ['POST', '/wishes'],
+  ['GET', '/plays'], ['POST', '/plays'], ['POST', '/plays/delete']] as const
 
 beforeEach(() => {
   Object.assign(keys, { REST_API_KEY: 'rest', MCP_API_KEY: 'mcp', SKIFF_MCP_KEY: 'skiff', VINYL_LOG_KEY: 'vinyl', VINYL_APP_KEY: 'app' })

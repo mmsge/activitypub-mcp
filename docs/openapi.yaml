@@ -1594,6 +1594,111 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Disabled" }
 
+  /vinyl/app/plays:
+    get:
+      tags: [REST API]
+      summary: The last plays
+      description: The last 100 plays, newest first (ADR 0097).
+      operationId: getVinylAppPlays
+      responses:
+        "200":
+          description: The plays.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plays]
+                properties:
+                  plays:
+                    type: array
+                    items:
+                      type: object
+                      required: [play_id, title, started_at, lastfm_tracks]
+                      properties:
+                        play_id: { type: string, format: uuid }
+                        record_copy_id: { type: [integer, "null"] }
+                        title: { type: string }
+                        artist: { type: string }
+                        cover_url: { type: [string, "null"] }
+                        side: { type: [string, "null"], description: Null for a whole record. }
+                        started_at: { type: string, format: date-time }
+                        lastfm_tracks: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+    post:
+      tags: [REST API]
+      summary: Log a record played earlier
+      description: |
+        Logs the given sides, or all of them, one after the other from `started_at`
+        (ADR 0097). Up to two weeks back the tracks also go to Last.fm. `status` is
+        `logged`, `not_over` (a side would not have ended yet), `overlaps` (another
+        play was on, in `other`), or a question or refusal as on `/vinyl/app/sides`;
+        only `logged` changed anything.
+      operationId: logVinylAppPlays
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tekaren_record_copy_id, started_at]
+              properties:
+                tekaren_record_copy_id: { type: integer }
+                started_at: { type: string, format: date-time }
+                sides: { type: array, items: { type: string, pattern: "^[A-H]$" } }
+                split: { type: object, additionalProperties: { type: array, items: { type: integer } } }
+                track_artists: { type: array, items: { type: object } }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+                  sides: { type: array, items: { type: string } }
+                  ends_at: { type: string, format: date-time }
+                  to_lastfm: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
+  /vinyl/app/plays/delete:
+    post:
+      tags: [REST API]
+      summary: Delete a play
+      description: |
+        Deletes one play (ADR 0097). Tracks Last.fm already has stay there:
+        `lastfm_tracks` counts them and `lastfm_url` is where to remove them by hand.
+        `status` is `deleted` or `play_not_found`.
+      operationId: deleteVinylAppPlay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [play_id]
+              properties:
+                play_id: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The outcome, with its status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string }
+                  lastfm_tracks: { type: integer }
+                  lastfm_url: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Disabled" }
+
   /vinyl/app/lookup:
     post:
       tags: [REST API]
