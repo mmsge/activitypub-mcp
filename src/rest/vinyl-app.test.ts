@@ -5,7 +5,7 @@ vi.mock('../config.js', async () => {
   const real = await vi.importActual<typeof import('../config.js')>('../config.js')
   return { ...real, config: new Proxy(real.config, { get: (t, p) => (p in keys ? keys[p as string] : (t as any)[p]) }) }
 })
-vi.mock('../lib/tekaren.js', () => ({ fetchOwnedRecords: async () => ({ records: [], error: 'nede' }), resetOwnedRecordsCache: () => {}, tekarenPhone: async (p: string, b: unknown) => ({ status: 'found', path: p, body: b }) }))
+vi.mock('../lib/tekaren.js', () => ({ fetchOwnedRecords: async () => ({ records: [], error: 'nede' }), resetOwnedRecordsCache: () => forget(), tekarenPhone: async (p: string, b: unknown) => ({ status: 'found', path: p, body: b }) }))
 vi.mock('../mcp/tools/vinyl-shelf.js', async () => ({
   ...await vi.importActual<object>('../mcp/tools/vinyl-shelf.js'), allPlays: async () => [],
 }))
@@ -13,6 +13,7 @@ vi.mock('../lib/vinyl-loose.js', async () => ({
   ...await vi.importActual<object>('../lib/vinyl-loose.js'), looseRecords: async () => [],
 }))
 const undo = vi.fn()
+const forget = vi.fn()
 const resume = vi.fn()
 vi.mock('../lib/vinyl-side-store.js', async () => ({
   ...await vi.importActual<object>('../lib/vinyl-side-store.js'), latestSide: async () => null, undoSide: (id: string) => undo(id),
@@ -34,12 +35,12 @@ const ask = (method: string, path: string, key: string | null = 'app', body?: un
 })
 const ID = '0be282e1-b9d9-49f0-8fd1-2911171bbca5'
 const routes = [['GET', '/shelf'], ['GET', '/now'], ['POST', '/sides'], ['POST', '/sides/stop'], ['POST', '/sides/undo'], ['POST', '/sides/resume'],
-  ['POST', '/lookup'], ['POST', '/loose'], ['POST', '/records']] as const
+  ['POST', '/lookup'], ['POST', '/loose'], ['POST', '/records'], ['POST', '/records/barcode']] as const
 
 beforeEach(() => {
   Object.assign(keys, { REST_API_KEY: 'rest', MCP_API_KEY: 'mcp', SKIFF_MCP_KEY: 'skiff', VINYL_LOG_KEY: 'vinyl', VINYL_APP_KEY: 'app' })
   calls.length = 0
-  undo.mockReset(); resume.mockReset(); notify.mockReset()
+  undo.mockReset(); resume.mockReset(); notify.mockReset(); forget.mockReset()
 })
 
 describe('the key for /vinyl/app', () => {
@@ -103,5 +104,17 @@ describe('the routes', () => {
       expect((await ask('POST', '/lookup', 'app', body)).status, JSON.stringify(body)).toBe(400)
     }
     expect((await ask('POST', '/records', 'app', { record_copy_id: 3 })).status).toBe(400)
+  })
+
+  it('passes a barcode on, and reads the shelf anew after it', async () => {
+    const body = { barcode: '0881061549406', replaces: '7090054830039' }
+    expect(await (await ask('POST', '/records/barcode', 'app', { record_copy_id: 3, ...body, title: 'X' })).json())
+      .toEqual({ status: 'found', path: '3/barcode', body })
+    expect(forget).toHaveBeenCalledTimes(1)
+    // A record off the shelf has a negative id and is remembered by its own barcode.
+    for (const bad of [{ record_copy_id: -3, barcode: '0881061549406' }, { record_copy_id: 3 }, { record_copy_id: 3, barcode: '1' }]) {
+      expect((await ask('POST', '/records/barcode', 'app', bad)).status, JSON.stringify(bad)).toBe(400)
+    }
+    expect(forget).toHaveBeenCalledTimes(1)
   })
 })
