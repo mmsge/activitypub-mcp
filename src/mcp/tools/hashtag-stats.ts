@@ -41,9 +41,10 @@ function buildWhere(
 ): SQL {
   const conds: SQL[] = [sql`o.deleted_at IS NULL`]
   if (actorApId) conds.push(sql`o.actor_ap_id = ${actorApId}`)
-  if (input.from) conds.push(sql`o.published_at >= ${new Date(input.from)}`)
-  if (input.to) conds.push(sql`o.published_at <= ${new Date(input.to)}`)
-  if (input.since) conds.push(sql`o.published_at > ${new Date(input.since)}`)
+  // Bound as ISO strings: the driver can't serialise a Date in a raw sql query.
+  if (input.from) conds.push(sql`o.published_at >= ${new Date(input.from).toISOString()}::timestamptz`)
+  if (input.to) conds.push(sql`o.published_at <= ${new Date(input.to).toISOString()}::timestamptz`)
+  if (input.since) conds.push(sql`o.published_at > ${new Date(input.since).toISOString()}::timestamptz`)
   if (tag) {
     conds.push(sql`EXISTS (
       SELECT 1 FROM jsonb_array_elements(o.tags) AS t2

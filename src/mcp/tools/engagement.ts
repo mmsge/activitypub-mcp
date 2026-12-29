@@ -258,23 +258,35 @@ export async function getEngagementTrends(input: z.infer<typeof getEngagementTre
     LIMIT 1
   `)][0]
   if (!idRow) {
+    // Never sampled is an empty history, not a failure. The canonical id is unknown
+    // for a bare id, since nothing stored says whose post it is.
     return {
-      error: `No engagement snapshots stored for ${input.status} — call get_engagement on it first`,
+      status_ap_id: ref.candidateApId,
+      group_by: input.group_by,
+      metric: input.metric,
+      series: [],
+      first_sampled_at: null,
+      last_sampled_at: null,
+      snapshot_count: 0,
     }
   }
   const statusApId = idRow.status_ap_id
 
   const conds: SQL[] = [sql`status_ap_id = ${statusApId}`]
-  if (input.from) conds.push(sql`sampled_at >= ${new Date(input.from)}`)
-  if (input.to) conds.push(sql`sampled_at <= ${new Date(input.to)}`)
-  if (input.since) conds.push(sql`sampled_at > ${new Date(input.since)}`)
+  // Bound as ISO strings: the driver can't serialise a Date in a raw sql query.
+  if (input.from) conds.push(sql`sampled_at >= ${new Date(input.from).toISOString()}::timestamptz`)
+  if (input.to) conds.push(sql`sampled_at <= ${new Date(input.to).toISOString()}::timestamptz`)
+  if (input.since) conds.push(sql`sampled_at > ${new Date(input.since).toISOString()}::timestamptz`)
   const where = sql.join(conds, sql` AND `)
 
   // Latest snapshot per bucket (last observation carried), newest buckets kept
   // under the limit, reversed below so the series reads oldest → newest. The
   // AT TIME ZONE 'UTC' pins bucket boundaries to UTC regardless of server TZ —
   // it matters once hour-granularity buckets exist.
-  const bucketExpr = sql`date_trunc(${input.group_by}, sampled_at AT TIME ZONE 'UTC')`
+  //
+  // The bucket is computed ONCE, in the subquery. Interpolating the date_trunc into both
+  // DISTINCT ON and ORDER BY binds the unit as two parameters, which Postgres treats as
+  // different expressions and refuses (42P10).
   const rows = [...await db.execute<{
     bucket: string
     favourites: string | number
@@ -283,12 +295,16 @@ export async function getEngagementTrends(input: z.infer<typeof getEngagementTre
     quotes: string | number | null
     sampled_at: string
   }>(sql`
-    SELECT DISTINCT ON (${bucketExpr})
-           to_char(${bucketExpr}, ${BUCKET_FORMATS[input.group_by]}) AS bucket,
+    SELECT DISTINCT ON (bucket_start)
+           to_char(bucket_start, ${BUCKET_FORMATS[input.group_by]}) AS bucket,
            favourites, reblogs, replies, quotes, sampled_at
-    FROM engagement_snapshots
-    WHERE ${where}
-    ORDER BY ${bucketExpr} DESC, sampled_at DESC
+    FROM (
+      SELECT date_trunc(${input.group_by}, sampled_at AT TIME ZONE 'UTC') AS bucket_start,
+             favourites, reblogs, replies, quotes, sampled_at
+      FROM engagement_snapshots
+      WHERE ${where}
+    ) s
+    ORDER BY bucket_start DESC, sampled_at DESC
     LIMIT ${input.limit}
   `)].reverse()
 

@@ -737,8 +737,8 @@ paths:
       tags: [REST API]
       summary: Engagement history for one status
       description: |
-        A status's stored engagement snapshots as a time series (needs at least
-        one prior /engagement sample). Buckets by hour, day, week, or month;
+        A status's stored engagement snapshots as a time series (empty
+        if /engagement never sampled it). Buckets by hour, day, week, or month;
         each point carries the latest counts observed in the bucket plus the
         delta vs the previous bucket. Deltas can be negative — favourites and
         boosts can be undone. Series runs oldest to newest.
@@ -6784,7 +6784,11 @@ components:
     EngagementTrendsResponse:
       type: object
       properties:
-        status_ap_id: { type: string }
+        status_ap_id:
+          {
+            type: [string, "null"],
+            description: Null only for a bare id with no stored snapshots.,
+          }
         group_by: { type: string, enum: [hour, day, week, month] }
         metric: { type: string, enum: [favourites, reblogs, replies, all] }
         series:
