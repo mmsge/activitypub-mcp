@@ -600,7 +600,7 @@ export const endpoints: RestEndpoint[] = [
   {
     path: '/engagement-trends',
     name: 'get_engagement_trends',
-    description: "Read a status's stored engagement history as a time series (needs at least one prior get_engagement sample). Buckets by group_by=hour|day|week|month (default day) over an optional from/to/since window; each bucket carries the latest observed counts plus the delta vs the previous bucket (negative deltas are real: un-favourites happen). metric narrows to {value, delta} points. Series runs oldest → newest.",
+    description: "Read a status's stored engagement history as a time series (empty if get_engagement never sampled it). Buckets by group_by=hour|day|week|month (default day) over an optional from/to/since window; each bucket carries the latest observed counts plus the delta vs the previous bucket (negative deltas are real: un-favourites happen). metric narrows to {value, delta} points. Series runs oldest → newest.",
     schema: getEngagementTrendsSchema,
     handler: getEngagementTrends,
     numbers: ['limit'],

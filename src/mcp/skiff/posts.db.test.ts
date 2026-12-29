@@ -15,7 +15,9 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
   const { getDb, closeDb } = await import('../../db/client.js')
   const { findPosts, topPosts, hashtags } = await import('./posts.js')
   const { fold, foldSql } = await import('./text.js')
+  const { lockPostTables } = await import('../../db/test-lock.js')
   const db = getDb()
+  let release: () => Promise<void>
   const PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
   const M = 'https://skvip.example/users/me'
 
@@ -41,6 +43,7 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
   }
 
   beforeAll(async () => {
+    release = await lockPostTables(url!)
     const [{ c }] = [...await db.execute<{ c: string }>(sql`SELECT count(*) AS c FROM objects`)]
     if (Number(c) > 0) throw new Error('SKIFF_TEST_DATABASE_URL must be an empty throwaway database')
     await actor(M, 'skvip.example', 'mastodon')
@@ -65,10 +68,10 @@ describe.skipIf(!url)('the post tools in Postgres', async () => {
     }
     await db.execute(sql`INSERT INTO thread_roots (root_ap_id, actor_ap_id, root_status_id, origin, node_count, external_node_count, max_depth, external_participant_count)
       VALUES (${top}, ${M}, '2', 'skvip.example', 9, 7, 3, 4)`)
-  })
+  }, 60_000)
   afterAll(async () => {
     await db.execute(sql`TRUNCATE objects, actors, follows, engagement_snapshots, thread_roots CASCADE`)
-    await closeDb()
+    await release(); await closeDb()
   })
 
   it('folds in SQL as it does in code', async () => {
